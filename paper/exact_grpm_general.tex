@@ -1,0 +1,720 @@
+\pdfoutput=1
+\documentclass[preprint,3p,11pt]{elsarticle}
+\usepackage{amsmath,amssymb,amsthm}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{lineno}
+\usepackage{placeins}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[hidelinks]{hyperref}
+\makeatletter\def\ps@pprintTitle{\let\@oddhead\@empty\let\@evenhead\@empty\let\@oddfoot\@empty\let\@evenfoot\@empty}\makeatother
+
+
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.7}\renewcommand{\textfraction}{0.07}\renewcommand{\floatpagefraction}{0.8}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\GRP}[1]{\mathrm{GRP}_{#1}}
+\newcommand{\jump}[1]{[\![#1]\!]}
+\newcommand{\co}[2]{[#1]_{#2}}
+\newcommand{\known}{\textit{known}}
+\newcommand{\diag}{\operatorname{diag}}
+\usepackage{bm}
+% Bold: vectors and matrices; plain: scalars. Redefine these to change the convention.
+\newcommand{\vV}{\bm V}\newcommand{\vU}{\bm U}\newcommand{\vF}{\bm F}\newcommand{\vW}{\bm W}\newcommand{\vG}{\bm G}
+\newcommand{\vQ}{\bm Q}\newcommand{\vc}{\bm c}\newcommand{\vv}{\bm v}\newcommand{\vr}{\bm r}\newcommand{\vl}{\bm\ell}
+\newcommand{\vz}{\bm z}\newcommand{\vg}{\bm g}\newcommand{\vw}{\bm w}\newcommand{\vy}{\bm y}\newcommand{\ve}{\bm e}
+\newcommand{\mA}{\bm A}\newcommand{\ma}{\bm a}\newcommand{\mM}{\bm M}\newcommand{\mI}{\bm I}\newcommand{\mR}{\bm R}\newcommand{\mS}{\bm S}
+
+\begin{document}
+\begin{frontmatter}
+
+\title{An exact generalized Riemann problem solver\\ of arbitrary order for strictly hyperbolic systems}
+
+\author[oden]{Yucheng Zhang\corref{cor1}}
+\ead{yucheng@utexas.edu}
+\author[oden,phys]{Digvijay Wadekar}
+\author[oden,ase]{Clint Dawson}
+\cortext[cor1]{Corresponding author.}
+\affiliation[oden]{organization={Oden Institute for Computational Engineering and Sciences, The University of Texas at Austin},
+  city={Austin}, state={TX}, postcode={78712}, country={USA}}
+\affiliation[phys]{organization={Department of Physics, The University of Texas at Austin},
+  city={Austin}, state={TX}, postcode={78712}, country={USA}}
+\affiliation[ase]{organization={Department of Aerospace Engineering and Engineering Mechanics, The University of Texas at Austin},
+  city={Austin}, state={TX}, postcode={78712}, country={USA}}
+
+\begin{abstract}
+\indent The generalized Riemann problem $\GRP{m}$ is the initial value problem for a hyperbolic system whose initial data are two polynomials of degree $m$ separated by a jump. Computing the Taylor coefficients of its exact solution is a challenge: to our knowledge, no exact solver for a nonlinear system goes beyond the second time derivative.
+
+We present a solver for strictly hyperbolic conservation laws that, under suitable conditions, computes the Taylor expansion of the exact solution near the origin of the $x$--$t$ plane to any order. The system enters only through its conserved variables, quasilinear matrix and flux function, so that a single solver works for many systems. The output is a power series for every smooth region, wave path and rarefaction fan. Once the classical Riemann problem is solved, each order requires one linear system, whose known terms are evaluated by Taylor-mode automatic differentiation.
+
+We verify the solver on dozens of problems for the Euler and shallow-water equations. The coefficients at $x=0$ agree to ten digits or more with the closed-form solutions of six non-trivial generalized Riemann problems for the Euler equations and with a closed formula for the shallow-water equations, up to order 16. Two independent implementations agree. In the test of Castro and Toro, the exact series matches a fine-grid simulation. Round-off errors can limit the attainable accuracy at high orders. Five further systems, among them a van der Waals gas and planar ideal MHD, are solved in an appendix by the same programs.
+\end{abstract}
+
+\begin{keyword}
+High-order Riemann problem \sep Exact Riemann solver \sep ADER schemes \sep Hyperbolic conservation laws \sep Automatic differentiation
+\end{keyword}
+
+\end{frontmatter}
+
+
+% =====================================================================================================================
+\section{Introduction}\label{sec:intro}
+
+In one spatial dimension, high-order finite volume and discontinuous Galerkin schemes represent the solution in each cell or element using a smooth function, usually a polynomial. At each interface, they therefore encounter a \emph{generalized Riemann problem}, with initial data consisting of two smooth functions separated by a jump. Following the literature, we denote by $\GRP{m}$ the problem with polynomial data of degree $m$; $\GRP{0}$ is the classical Riemann problem. One-step ADER-type schemes of order $m+1$ in space and time use the solution of $\GRP{m}$ at the interface as a function of time, usually through a Taylor series in time \cite{BenArtziFalcovitz1984,TitarevToro2002,ToroTitarev2006, DumbserBalsaraToroMunz2008}. The interface solution can have non-zero time derivatives of all orders, even though the data are polynomials of degree $m$. 
+
+\paragraph{Theory}
+For $\GRP{m}$ with small jumps, Li and Yu proved that the problem admits a unique local solution that matches the waves of the associated Riemann problem \cite{LiYu1985}. If, in addition, the data are analytic, Harabetian showed that this solution is a convergent power series in every smooth region and in every rarefaction fan, in several space dimensions \cite{Harabetian1986}. LeFloch and Raviart provided an asymptotic expansion in powers of $t$ with coefficients depending on $x/t$ for smooth data and with source terms: once the Riemann problem is solved, each subsequent term is the unique solution of a linear problem if the jump is sufficiently small \cite[Theorem~1]{LeFlochRaviart1988}.
+
+
+\paragraph{Exact solvers}
+In gas dynamics, Ben-Artzi and Falcovitz computed the first time derivative at the interface exactly for all wave configurations \cite{BenArtziFalcovitz1984,BenArtziFalcovitz2003}, and Bourgeade, LeFloch and Raviart derived explicit first-order approximations from the expansion of LeFloch and Raviart \cite{BourgeadeLeFlochRaviart1989}. Men'shov used solutions to the generalized Riemann problem to increase the order of Godunov's scheme \cite{Menshov1990}. Ben-Artzi and Falcovitz's solver was later formulated directly in Eulerian coordinates \cite{BenArtziLiWarnecke2006} and extended to balance laws with Riemann invariants or weakly coupled structures \cite{BenArtziLi2007}. For compressible flows, Qian, Li, and Wang computed second derivatives, $\GRP{2}$ \cite{QianLiWang2014}, while Qian and Wang derived analytical solvers for general nonlinear balance laws with accuracy up to third order—that is, up to the second time derivative \cite{QianWang2023}. Goetz and Iske derived the second-order term in the LeFloch and Raviart expansion for $2\times2$ systems whose solution consists only of shocks and contacts, and evaluated it for the shallow-water equations with two shocks \cite{GoetzIske2016}. Wu, Yang and Tang constructed a third-order scheme of this type for the Euler equations \cite{WuYangTang2014}. Each of these solvers is derived by hand for a fixed order, and the derivation becomes increasingly complex as the order increases. Most of them also exploit the structure of a particular system, such as its Riemann invariants. Balsara, Li and Montecinos call the construction of exact solvers ``a formidable task, especially when the hyperbolic system becomes very large'', although possible in principle, and observe that for the exact GRP of the Euler equations ``it has proved to be quite a daunting proposition to go past third order of accuracy'' \cite{BalsaraLiMontecinos2018}. To our knowledge, no exact solver for nonlinear systems has gone beyond the second time derivative. Higher-order coefficients were known only in special cases.
+
+\paragraph{Approximate solvers}
+Solvers for every $m$ exist, but they are approximate for nonlinear systems. The solver of Toro and Titarev (TT) \cite{ToroTitarev2002,ToroTitarev2006} takes the leading term from the classical Riemann problem and the spatial derivatives from linear Riemann problems. Castro and Toro \cite{CastroToro2008} solved linear Riemann problems for the time derivatives instead, and interpreted the method of Harten et al.\ \cite{HartenEtAl1987} as a third solver. Other solvers replace the Cauchy--Kowalevskaya procedure by a local space-time predictor \cite{DumbserEnauxToro2008,DumbserBalsaraToroMunz2008}, use approximate Riemann solvers of HLL type \cite{GoetzBalsaraDumbser2018,BalsaraLiMontecinos2018}, a simplified form of the expansion of LeFloch and Raviart \cite{GoetzDumbser2016}, or a reconstruction in time \cite{Dematte2020,Dematte2026}; Montecinos et al.\ compared four of the earlier solvers \cite{Montecinos2012}. Castro and Toro observed that all solvers they tested start with a wrong slope if the pressure jump is large \cite{CastroToro2008}, and Goetz and Iske proved that TT is exact for scalar equations with a strictly convex flux and no transonic wave, but not for nonlinear systems in general \cite{GoetzIske2016}.
+
+
+\paragraph{This paper}
+The proposed solver builds upon the principle established by Harabetian \cite{Harabetian1986} and LeFloch and Raviart \cite{LeFlochRaviart1988}: after solving the Riemann problem, each subsequent order addresses a linear problem. For solutions involving only shocks and contacts, Chen, Huang, and Han demonstrated that the matrices of these linear problems depend exclusively on the Riemann solution. Furthermore, for jumps of arbitrary magnitude, the local solution exists and is unique if and only if all orders are uniquely solvable \cite{ChenHuangHan2009}. The present work generalizes this principle into an algorithm that, for any order $K$, computes the Taylor expansion of the exact solution near the origin in a piecewise manner, thereby determining the coefficients $\vV_0,\dots,\vV_K$ of the interface value. The order $K$ is independent of the degree $m$ of the data, and the jump need not be small. The solver is exact in the sense of the exact Riemann solver \cite{Toro2009}, which iterates to a reasonable tolerance. Two key components ensure that the algorithm remains independent of the underlying system. First, each segment of the solution is represented by a truncated power series, encompassing the smooth regions, the unknown paths of shocks and contacts, and the rarefaction fans. Fans are expressed in coordinates where each ray is straight, eliminating the singularity at the origin. The characteristic polynomial replaces the eigenvalue series, so no eigenvector expansion is required. For each wave pattern, the equations at every order form a square linear system whose matrix depends solely on the order and the Riemann solution. Second, Taylor-mode automatic differentiation evaluates the known terms of these equations, as differential transforms and automatic differentiation have previously done for the Cauchy–Kowalevskaya procedure in ADER and Lax–Wendroff-type schemes \cite{NormanFinkel2012,Babbar2026}. The user provides three formulas: the quasilinear matrix $\mA(\vV)$, the conserved variables $\vU(\vV)$, and the flux $\vF(\vV)$. Beyond the quasilinear form, no manual derivation is required. The algorithm is applied to the Euler and shallow-water equations, a van der Waals gas, planar ideal magnetohydrodynamics, and three additional systems with exact solutions.
+
+\paragraph{Organization}
+
+Section~\ref{sec:grp} presents the problem statement and outlines the assumptions regarding the local structure of the solution. Section~\ref{sec:formulation} derives the equations of each order for smooth regions, shocks, contacts, and fans, demonstrating that each order results in a square linear system. Section~\ref{sec:impl} details the solution of the Riemann problem, the evaluation of known terms, the discretisation of fans, and two independent implementations. Section~\ref{sec:validation} assesses the solver for the Euler and shallow-water equations using the test of Castro and Toro, closed-form solutions of the Euler equations, and a closed formula for the shallow-water equations. It also compares the two implementations with each other and with specialised solvers in cases where no exact solution is available. Section~\ref{sec:conclusions} summarises the findings and discusses the limitations. \ref{app:systems} extends the solver to additional systems, and \ref{app:swe} derives the second term of the shallow-water formula.
+
+% =====================================================================================================================
+\section{The generalized Riemann problem}\label{sec:grp}
+
+\subsection{Equations and data}
+We consider systems of $n$ conservation laws in one space dimension, with conserved variables $\vU(\vV)$ and flux function $\vF(\vV)$,
+\begin{equation}\label{eq:cons}
+\partial_t \vU(\vV)+\partial_x \vF(\vV)=0,\qquad \vV(x,t)\in\R^n ,
+\end{equation}
+and, for smooth solutions, the quasilinear form
+\begin{equation}\label{eq:quasi}
+\partial_t\vV+\mA(\vV)\,\partial_x\vV=0,\qquad \mA=\vU_{\vV}^{-1}\vF_{\vV},\qquad \vU_{\vV}=\frac{\partial \vU}{\partial \vV},\quad \vF_{\vV}=\frac{\partial \vF}{\partial \vV}.
+\end{equation}
+The variables $\vV$ are ours to choose. We assume:
+\begin{itemize}
+\item[(H1)] \emph{strict hyperbolicity}: $\mA(\vV)$ has real eigenvalues $\lambda_1<\dots<\lambda_n$, with right eigenvectors $\vr_i$ and left eigenvectors $\vl_i$ normalised by $\vl_i\vr_j=\delta_{ij}$;
+\item[(H2)] each family is genuinely nonlinear ($\nabla\lambda_k\cdot \vr_k\ne0$) or linearly degenerate ($\nabla\lambda_k\cdot \vr_k\equiv0$) for all states in the region considered;
+\item[(H3)] $\mA$, $\vU$ and $\vF$ are built from the components of $\vV$ by $+,-,\times,\div$, roots, real powers and other analytic functions of one variable whose derivatives are known. This enables automatic differentiation.
+\end{itemize}
+Assumption (H3) covers systems and equations of state that are given by closed formulas without case distinctions. Suitable variables often make the formulas simple. 
+
+The Euler equations for a $\gamma$-law gas, for example, have a polynomial matrix in terms of the specific volume $\tau=1/\rho$, the velocity and the pressure:
+\begin{equation}\label{eq:euler}
+\vV=\begin{pmatrix}\tau\\u\\p\end{pmatrix},\qquad
+\vU=\begin{pmatrix}\rho\\\rho u\\E\end{pmatrix},\qquad
+\vF=\begin{pmatrix}\rho u\\\rho u^2+p\\u(E+p)\end{pmatrix},\qquad
+\mA(\vV)=\begin{pmatrix}u&-\tau&0\\0&u&\tau\\0&\gamma p&u\end{pmatrix},
+\end{equation}
+with $\rho=1/\tau$ and $E=\frac p{\gamma-1}+\frac12\rho u^2$. The eigenvalues are $\lambda_1=u-c$, $\lambda_2=u$ and $\lambda_3=u+c$, with $c^2=\gamma p\tau$.
+
+The shallow-water equations for the depth $h$ and the velocity $u$ have
+\begin{equation}\label{eq:sweq}
+\vV=\begin{pmatrix}h\\u\end{pmatrix},\qquad
+\vU=\begin{pmatrix}h\\hu\end{pmatrix},\qquad
+\vF=\begin{pmatrix}hu\\hu^2+\frac12gh^2\end{pmatrix},\qquad
+\mA(\vV)=\begin{pmatrix}u&h\\g&u\end{pmatrix},
+\end{equation}
+with the eigenvalues $\lambda_{1,2}=u\mp c$, $c=\sqrt{gh}$. We take the gravitational constant $g = 9.81$. \ref{app:systems} lists further systems.
+
+The data of the generalized Riemann problem are
+\begin{equation}\label{eq:data}
+\vV(x,0)=\begin{cases}\vV_L(x)=\sum_{i\ge0}\vc_i^L\,x^i,&x<0,\\[2pt] \vV_R(x)=\sum_{i\ge0}\vc_i^R\,x^i,&x>0.\end{cases}
+\end{equation}
+They are polynomials of degree $m$ for $\GRP{m}$. For the solver they may be any functions whose Taylor coefficients up to order $K$ are given. We seek the coefficients $\vV_0,\dots,\vV_K$ of
+\[
+\vV(0,t)=\sum_{j=0}^K\vV_j\,t^j+O(t^{K+1}),\qquad t\to0^+ . \] On the way, we compute the Taylor expansions of all pieces of the solution near the origin.
+
+\subsection{Local structure}\label{sec:structure}
+The \emph{associated Riemann problem} has the constant data $\vc_0^L$, $\vc_0^R$ of \eqref{eq:data}. We call its solution the \emph{Riemann solution}. Its wave $k$ is a shock, a contact or a centred rarefaction (fan) \cite{Lax1957}. It lies between the constant states $\vW_{k-1}$ and $\vW_k$, with $\vW_0=\vc_0^L$ and $\vW_n=\vc_0^R$, and its left and right edges have the speeds $\sigma_k^-\le\sigma_k^+$: $\sigma_k^\pm=\sigma_k$ for shocks and contacts, and $\sigma_k^-=\lambda_k(\vW_{k-1})$, $\sigma_k^+=\lambda_k(\vW_k)$ for a fan. We assume the following.
+\begin{itemize}
+\item[(S1)] The Riemann solution exists and has $n$ waves of non-zero strength.
+\item[(S2)] For small $t$, the solution of the generalized Riemann problem has the same waves, which leave the origin with the speeds $\sigma_k^\pm$. Each smooth region is smooth up to the origin, and each fan is smooth up to $t = 0$ in the coordinates $(x/t, t)$.
+\item[(S3)] No wave edge is at rest at $t=0$: $\sigma_k^\pm\ne0$.
+\end{itemize}
+
+(S1) fixes the unknowns and the equations of every order, since every wave contributes its own equations in Section~\ref{sec:formulation}. (S2) lets us follow every wave of the Riemann solution for small $t$ and expand the solution piece by piece (Section~\ref{sec:pieces}). (S3) decides which piece contains $x=0$ for small $t$, and hence which series gives the interface value (Section~\ref{sec:interface}).
+
+Figure~\ref{fig:structure} shows a typical structure of the solution of $\GRP{m}$ near the origin, here for the Euler equations. Its waves are curved, and the state in each region varies, starting from $\vW_k$ at the origin. The regions between consecutive waves are the \emph{star regions}; the regions to the left of wave $1$ and to the right of wave $n$ are the \emph{outer regions}.
+
+
+
+\begin{figure}[t]\centering
+\includegraphics{figs/fig_structure.pdf}
+\caption{Local structure of the solution for the Euler equations, here with $x=0$ between the rarefaction and the contact, and the Taylor coefficients that represent its pieces (Section~\ref{sec:pieces}). The waves are drawn with the curvature that the derivatives of the data cause.}
+\label{fig:structure}
+\end{figure}
+
+% =====================================================================================================================
+\section{The equations of each order}\label{sec:formulation}
+This section derives the equations that determine the Taylor coefficients of every order. We first represent each piece of the solution by a truncated power series and define the order of its coefficients (Section~\ref{sec:pieces}). We then derive the equations of order $j$ in the smooth regions, on the shocks and contacts, in the fans and at the edges of the fans (Sections~\ref{sec:regions}--\ref{sec:edges}). In all of them the unknowns of order $j$ appear linearly, with coefficients that depend only on $j$ and on the Riemann solution. Section~\ref{sec:levels} collects them into one square linear system per order (Theorem~\ref{thm:system}), and Section~\ref{sec:interface} extracts the value at the interface.
+
+\subsection{Pieces and unknowns}\label{sec:pieces}
+By (S2), we can represent every piece of the solution by a truncated power series (Figure~\ref{fig:structure}).
+\begin{itemize}
+\item \textbf{Smooth regions}, $\nu=0,\dots,n$:\quad $\vV^\nu(x,t)=\sum_{p+q\le K}\vc^\nu_{pq}\,x^pt^q$ with $\vc^\nu_{00}=\vW_\nu$. In the outer regions $\vc^0_{p0}=\vc^L_p$ and $\vc^n_{p0}=\vc^R_p$ are given by the data.
+
+\item \textbf{Shocks and contacts}: wave $k$ is at the position $x=X_k(t)$ at time $t$, with
+$$X_k(t)=\sum_{j=0}^{K}s_{k,j}\,t^{j+1}+O(t^{K+2}),\qquad s_{k,0}=\sigma_k .$$
+The wave starts at the origin, so $X_k$ has no constant term. Its speed is $X_k'(t)=\sum_j(j+1)\,s_{k,j}\,t^j$, which starts with the speed $\sigma_k$ of the Riemann solution.
+
+\item \textbf{Fans of family $k$}: inside a fan, the $k$-characteristics all leave the origin, one for each initial speed $\alpha$ between the edge speeds $\sigma_k^-$ and $\sigma_k^+$. We call the $k$-characteristic with the initial speed $\alpha$ the \emph{ray}~$\alpha$, and we use $\alpha$ and $t$ as coordinates. The ray $\alpha$ is at the position $x=X(\alpha,t)$ at time $t$, and
+\begin{equation}\label{eq:ray}
+X(\alpha,t)=\alpha t+\sum_{j=2}^{K+1}\xi_j(\alpha)\,t^j+O(t^{K+2}),\qquad \vV=\sum_{j=0}^K\vv_j(\alpha)\,t^j+O(t^{K+1}),\qquad
+\sigma_k^-\le\alpha\le\sigma_k^+ ,
+\end{equation}
+with remainders uniform in $\alpha$. In the Riemann solution the rays are the straight lines $x=\alpha t$, and $\vV=\vv_0(\alpha)$ is constant on each of them. The coefficients $\xi_j$ describe how the rays bend, and $\vv_j$, $j\ge1$, how $\vV$ changes along them; both are caused by the derivatives of the data. We write $X_\alpha$ and $X_t$ for the partial derivatives of $X$. Since $X_\alpha=t+O(t^2)>0$ for small $t>0$, $(\alpha,t)$ are coordinates in the fan. The solver of Ben-Artzi and Falcovitz and its Eulerian version also label the characteristics of a fan by their initial slope \cite{BenArtziFalcovitz1984,BenArtziFalcovitz2003,BenArtziLiWarnecke2006}.
+\end{itemize}
+
+We compute the solution order by order, from order $0$ up to order $K$. The following terms have a specific meaning in this paper:
+\begin{itemize}
+\item \textbf{Unknowns.} The coefficients of the pieces in \eqref{eq:ray} and above that the data do not give directly: $\vc^\nu_{pq}$, $s_{k,j}$, and the functions $\vv_j(\alpha)$ and $\xi_{j+1}(\alpha)$.
+\item \textbf{Order.} The power of $x$ plus the power of $t$ of the term that an unknown multiplies. Thus $\vc^\nu_{pq}$ (term $x^pt^q$) has the order $p+q$, and $\vv_j$ (term $t^j$) has the order $j$. For paths and rays we count the power of $t$ in the speed: $s_{k,j}$ and $\xi_{j+1}$ multiply $t^{j+1}$ in the positions $X_k$ and $X$, hence $t^j$ in the speeds $X_k'$ and $X_t$, and have the order $j$. The unknowns of order $0$ form the Riemann solution: $\vc^\nu_{00}=\vW_\nu$, $s_{k,0}=\sigma_k$ and the fans $\vv_0$.
+\item \textbf{Equations of order $j$.} The equations that contain unknowns of order $j$ and none of higher order. For the jump conditions, the fans and the edges of fans, these are the coefficients of $t^j$; for the system in a smooth region, the coefficients of $x^pt^q$ with $p+q=j-1$, since a derivative lowers the degree by one.
+\item \textbf{Known.} When we solve the equations of order $j$, the unknowns of orders $0,\dots,j-1$ have already been computed. In these equations, the word \known\ stands for any term that contains only the data and these lower-order unknowns.
+\end{itemize}
+We write $\co fj$ for the coefficient of $t^j$ in $f(t)$, and $\co f{pq}$ for the coefficient of $x^pt^q$ in $f(x,t)$.
+
+\paragraph{Example} The jump conditions across a shock $k$ (Section~\ref{sec:jumps}) contain the solution on both sides of it, in the regions $\nu=k-1$ and $\nu=k$, on the path $x=X_k(t)=\sigma_kt+s_{k,1}t^2+\dots$. We insert this path into the series $\vV^\nu=\vW_\nu+\vc^\nu_{10}x+\vc^\nu_{01}t+\vc^\nu_{20}x^2+\vc^\nu_{11}xt+\vc^\nu_{02}t^2+\dots$ of such a region and collect the powers of $t$, with $x^2=\sigma_k^2t^2+O(t^3)$ and $xt=\sigma_kt^2+O(t^3)$:
+\[
+\vV^\nu(X_k(t),t)=\vW_\nu+\big(\sigma_k\vc^\nu_{10}+\vc^\nu_{01}\big)\,t
++\big(\sigma_k^2\vc^\nu_{20}+\sigma_k\vc^\nu_{11}+\vc^\nu_{02}+s_{k,1}\vc^\nu_{10}\big)\,t^2+O(t^3).
+\]
+The coefficient of $t$ contains only unknowns of order one. The coefficient of $t^2$ is
+\[
+\co{\vV^\nu(X_k(t),t)}2=\sigma_k^2\vc^\nu_{20}+\sigma_k\vc^\nu_{11}+\vc^\nu_{02}+\known ,
+\]
+because $s_{k,1}\vc^\nu_{10}$ contains only unknowns of order one. The unknowns of order two enter linearly, multiplied by powers of the speed $\sigma_k$ of the Riemann solution: $\sigma_k^2$, $\sigma_k$ and $1$. The path coefficient $s_{k,1}$ enters already the equations of order one: the jump condition contains the speed $X_k'=\sigma_k+2s_{k,1}t+\dots$, whose coefficient of $t$ is $2s_{k,1}$. This is why $s_{k,1}$ has the order one.
+
+\subsection{Smooth regions}\label{sec:regions}
+Consider a smooth region $\nu$. Inside it the solution satisfies \eqref{eq:quasi}, which we write as $\partial_t\vV=-\mA(\vV)\,\partial_x\vV$. We insert the series $\vV^\nu=\sum_{p+q\le K}\vc^\nu_{pq}\,x^pt^q$. Term by term,
+\[
+\partial_t\vV^\nu=\sum_{p,q}(q+1)\,\vc^\nu_{p,q+1}\,x^pt^q,\qquad
+\partial_x\vV^\nu=\sum_{p,q}(p+1)\,\vc^\nu_{p+1,q}\,x^pt^q .
+\]
+The matrix $\mA(\vV^\nu)$ is also a series, $\mA(\vV^\nu(x,t))=\sum_{p,q}\ma^\nu_{pq}\,x^pt^q$, whose coefficients we obtain by evaluating $\mA$ on the series $\vV^\nu$ (Section~\ref{sec:known}). Comparing the coefficients of $x^pt^q$ on both sides gives the Cauchy--Kowalevskaya recursion
+\begin{equation}\label{eq:ck}
+(q+1)\,\vc^\nu_{p,q+1}=-\sum_{p'=0}^{p}\sum_{q'=0}^{q}\ma^\nu_{p'q'}\,(p-p'+1)\,\vc^\nu_{p-p'+1,\,q-q'} .
+\end{equation}
+For example, for Burgers' equation $\mA(\vV)=\vV$, so $\ma^\nu_{pq}=\vc^\nu_{pq}$, and for $p=q=0$ the recursion is $\vc^\nu_{01}=-\vc^\nu_{00}\,\vc^\nu_{10}$, that is, $\partial_t\vV=-\vV\,\partial_x\vV$ at the origin.
+
+As in the Cauchy--Kowalevskaya procedure of ADER schemes, the recursion turns the coefficients of powers of $x$ into those of powers of $t$. The regions meet the shocks, the contacts and the fans along curves that leave the origin, and the equations of Sections~\ref{sec:jumps}--\ref{sec:edges} are evaluated there. Lemma~\ref{lem:regions} gives the unknowns of a region and its value on such a curve. Let $\mA_\nu=\mA(\vW_\nu)$.
+
+\begin{lemma}[Smooth regions]\label{lem:regions}
+\textup{(i)} The recursion \eqref{eq:ck} determines all coefficients $\vc^\nu_{pq}$ with $q\ge1$ from the $\vc^\nu_{p0}$. The outer regions are therefore known to every order, and the only unknowns of order $j$ of a star region are the $n$ numbers in $\vc^\nu_{j0}$.
+
+\textup{(ii)} Let $x=X(t)=\sigma t+O(t^2)$ be a curve that leaves the origin with the speed $\sigma$. Then
+\begin{equation}\label{eq:see}
+\co{\vV^\nu(X(t),t)}j=\sum_{p+q=j}\sigma^p\,\vc^\nu_{pq}+\known=(\sigma \mI-\mA_\nu)^j\,\vc^\nu_{j0}+\known .
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+(i) On the right-hand side of \eqref{eq:ck}, $\vc^\nu_{p-p'+1,\,q-q'}$ has the power $t^{q-q'}$ with $q-q'\le q$, and $\ma^\nu_{p'q'}$ depends only on coefficients of $\vV^\nu$ with powers of $t$ at most $q'$. The right-hand side therefore contains only coefficients with powers of $t$ at most $q$, and \eqref{eq:ck} gives the coefficients with the power $t^{q+1}$ from those with lower powers of $t$. Starting from $q=0$, it determines all coefficients with $q\ge1$ from the $\vc^\nu_{p0}$. Both sides contain only coefficients of total degree at most $p+q+1$, so the recursion is consistent with the truncation $p+q\le K$.
+
+(ii) In $\vV^\nu(X(t),t)=\sum_{p,q}\vc^\nu_{pq}\,X(t)^pt^q$, the coefficient $\vc^\nu_{pq}$ is multiplied by $\sigma^pt^{p+q}+O(t^{p+q+1})$. The unknowns of order $j$ therefore enter the coefficient of $t^j$ only through $\sum_{p+q=j}\sigma^p\vc^\nu_{pq}$; the higher coefficients of $X(t)$ multiply only coefficients of lower order. The equations of order $j$ in \eqref{eq:ck} are those with $p+q=j-1$, and in them only the term with $\mA_\nu$ contains unknowns of order $j$:
+\[
+(q+1)\,\vc^\nu_{p,q+1}=-(p+1)\,\mA_\nu\,\vc^\nu_{p+1,q}+\known,\qquad p+q=j-1 .
+\]
+By induction on $q$, $\vc^\nu_{j-q,q}=\binom jq(-\mA_\nu)^q\,\vc^\nu_{j0}+\known$, and the binomial theorem gives \eqref{eq:see}.
+\end{proof}
+
+Only the speed $\sigma$ of the curve enters the unknowns of order $j$, as in the example of Section~\ref{sec:pieces}, where $s_{k,1}\vc^\nu_{10}$ is known. With $\vc^\nu_{j0}=\sum_i\beta_i\vr_i(\vW_\nu)$, a curve of speed $\sigma$ sees family $i$ with the factor $(\sigma-\lambda_i(\vW_\nu))^j$, and a family whose characteristics are parallel to the curve, $\lambda_i(\vW_\nu)=\sigma$, is invisible on it.
+
+\subsection{Shocks and contacts}\label{sec:jumps}
+Consider wave $k$, a shock or a contact, between the regions $k-1$ and $k$. On its path the Rankine--Hugoniot conditions hold at all times,
+\begin{equation}\label{eq:rh}
+X_k'(t)\,\jump{\vU}=\jump{\vF},\qquad \jump{\vG}=\vG(\vV^+)-\vG(\vV^-),
+\end{equation}
+where $\vV^-=\vV^{k-1}(X_k(t),t)$ and $\vV^+=\vV^k(X_k(t),t)$ are the values on the two sides of the path. The path coefficient enters through the speed: the coefficient of $t^j$ of the left-hand side is $(j+1)\,s_{k,j}\jump \vU_0+\sigma_k\co{\jump \vU}j+\known$. The regions enter through $\co{\vU(\vV^\pm)}j=\vU_{\vV}^\pm\co{\vV^\pm}j+\known$, and similarly for $\vF$. Since $\vF_{\vV}=\vU_{\vV}\mA$, we have $\sigma_k\vU_{\vV}-\vF_{\vV}=\vU_{\vV}(\sigma_k\mI-\mA)$, and Lemma~\ref{lem:regions} with $\sigma=\sigma_k$ gives
+\begin{equation}\label{eq:rhj}
+(j+1)\,s_{k,j}\,\jump{\vU}_0+\vU_{\vV}^+(\sigma_k\mI-\mA_k)^{j+1}\vc^k_{j0}-\vU_{\vV}^-(\sigma_k\mI-\mA_{k-1})^{j+1}\vc^{k-1}_{j0}=\known ,
+\end{equation}
+where $\vU_{\vV}^-,\vU_{\vV}^+$ are evaluated at $\vW_{k-1},\vW_k$ and $\jump \vU_0=\vU(\vW_k)-\vU(\vW_{k-1})$. These are $n$ equations of order $j$ for the path coefficient $s_{k,j}$ and the unknowns $\vc^{k-1}_{j0}$, $\vc^k_{j0}$ of the two adjacent regions. Their matrix depends only on $j$ and on the Riemann solution. Since $s_{k,j}$ is multiplied by $\jump \vU_0$, they degenerate as the strength of the wave tends to zero (Section~\ref{sec:two}).
+
+\subsection{Rarefaction fans}\label{sec:fans}
+Consider a fan of family $k$. What is new in a fan is that the unknowns of order $j$ are functions of $\alpha$, and that the rays bend by an unknown amount $\xi_{j+1}(\alpha)$. In the coordinates $(\alpha,t)$ of \eqref{eq:ray}, the fan fills the rectangle $\sigma_k^-\le\alpha\le\sigma_k^+$, $t\ge0$, and the singularity at the origin disappears (Figure~\ref{fig:fan}). With $\partial_x=X_\alpha^{-1}\partial_\alpha$ and $\partial_t|_x=\partial_t|_\alpha-(X_t/X_\alpha)\,\partial_\alpha$, the quasilinear form \eqref{eq:quasi} and the definition of the rays read
+\begin{equation}\label{eq:fan}
+X_\alpha\,\partial_t\vV+\big(\mA(\vV)-X_t\mI\big)\,\partial_\alpha \vV=0,\qquad X_t=\lambda_k(\vV).
+\end{equation}
+The first equation is \eqref{eq:quasi} multiplied by $X_\alpha$; the second says that every ray is a $k$-characteristic.
+
+\begin{figure}[t]\centering
+\includegraphics{figs/fig_fan.pdf}
+\caption{A fan of family $k$ between the regions $k-1$ and $k$. (a) In the $(x,t)$ plane the rays leave the origin and bend, and the fan is singular at the origin. (b) In the coordinates $(\alpha,t)$ of \eqref{eq:ray} every ray is a vertical line, and the fan is the rectangle $\sigma_k^-\le\alpha\le\sigma_k^+$. The characteristics of the families $i>k$ (solid) enter at the left edge and leave at the right edge; those of the families $i<k$ (dashed) do the opposite (Section~\ref{sec:edges}).}
+\label{fig:fan}
+\end{figure}
+
+\paragraph{Order zero} Since $X_\alpha=t+O(t^2)$ and $X_t=\alpha+O(t)$, the coefficients of $t^0$ are $(\mA(\vv_0)-\alpha \mI)\,\vv_0'=0$ and $\lambda_k(\vv_0)=\alpha$, where the prime denotes $d/d\alpha$. Hence $\vv_0'$ is a right eigenvector for $\lambda_k$, and differentiating $\lambda_k(\vv_0(\alpha))=\alpha$ gives $\nabla\lambda_k\cdot \vv_0'=1$. In the fan we therefore scale $\vr_k$ such that $\nabla\lambda_k\cdot \vr_k=1$, and $\vl_k$ such that $\vl_k\vr_k=1$; then $\vv_0'=\vr_k(\vv_0)$. This is the fan of the Riemann solution.
+
+\paragraph{Order $j\ge1$} The coefficients of $t^j$ of \eqref{eq:fan} are linear in $(\vv_j,\xi_{j+1})$ (Theorem~\ref{thm:system}):
+\begin{subequations}\label{eq:fanj}
+\begin{align}
+(\mA(\vv_0)-\alpha \mI)\,\vv_j'+j\,\vv_j+(\nabla \mA\cdot \vv_j)\,\vv_0'-(j+1)\,\xi_{j+1}\vv_0'&=\vG_j,\label{eq:fanj1}\\
+(j+1)\,\xi_{j+1}-\nabla\lambda_k\cdot \vv_j&=H_j,\label{eq:fanj2}
+\end{align}
+\end{subequations}
+with known $\vG_j,H_j$. Here $\nabla\mA\cdot\vw=\frac{d}{d\epsilon}\mA(\vv_0+\epsilon\vw)\big|_{\epsilon=0}$ is the derivative of $\mA$ in the direction $\vw$. To see what determines the solution, we write $\vv_j=\sum_i\beta_i(\alpha)\,\vr_i(\vv_0(\alpha))$.
+
+\begin{lemma}[Structure of a fan]\label{lem:fan}
+Given \eqref{eq:fanj2}, equation \eqref{eq:fanj1} is equivalent to
+\begin{subequations}\label{eq:fanc}
+\begin{align}
+j\,\beta_k&=\vl_k\vG_j+H_j,\label{eq:fanc1}\\
+(\lambda_i-\alpha)\,\beta_i'+j\,\beta_i+\textstyle\sum_{m}C_{im}(\alpha)\,\beta_m&=\vl_i\vG_j,\qquad i\ne k,\label{eq:fanc2}
+\end{align}
+\end{subequations}
+with the functions $C_{im}=(\lambda_i-\alpha)\,\vl_i\vr_m'+\vl_i(\nabla \mA\cdot \vr_m)\,\vv_0'$. The component $\beta_k$ and the bending $\xi_{j+1}$ are therefore determined algebraically, and the other $n-1$ components satisfy linear ordinary differential equations in $\alpha$ without singular points. At every order, each fan leaves $n-1$ free constants.
+\end{lemma}
+
+\begin{proof}
+The left eigenvectors $\vl_i(\vv_0)$ form a basis, so \eqref{eq:fanj1} is equivalent to its products with them.
+\begin{itemize}
+\item For $i=k$ the derivative drops out, because $\vl_k(\mA(\vv_0)-\alpha \mI)=0$, and $\vl_k(\nabla \mA\cdot \vw)\,\vv_0'=\nabla\lambda_k\cdot \vw$ for every vector $\vw$. To see the latter, differentiate $\mA\vr_k=\lambda_k\vr_k$ in the direction $\vw$ and multiply by $\vl_k$: the terms with the derivative of $\vr_k$ cancel, because $\vl_k\mA=\lambda_k\vl_k$, and $\vl_k\vr_k=1$, $\vr_k=\vv_0'$. Adding \eqref{eq:fanj2} gives \eqref{eq:fanc1}.
+\item For $i\ne k$ the term with $\xi_{j+1}$ drops out, because $\vl_i\vv_0'=\vl_i\vr_k=0$, and $\vl_i\vv_j'=\beta_i'+\sum_m\beta_m\vl_i\vr_m'$ gives \eqref{eq:fanc2}. Its leading coefficient $\lambda_i-\alpha$ does not vanish, since $\lambda_i\ne\lambda_k=\alpha$ in the fan. \qedhere
+\end{itemize}
+\end{proof}
+
+This is a differential-algebraic system of index one \cite{BrenanCampbellPetzold1995}. Harabetian found the same structure in coordinates that straighten the two edges of the fan \cite{Harabetian1986}, and LeFloch and Raviart in the variable $x/t$ \cite[Lemma~3]{LeFlochRaviart1988}; here every ray is straight. The edges fix the $n-1$ free constants (Section~\ref{sec:edges}). We use Lemma~\ref{lem:fan} only to understand this structure; the solver imposes \eqref{eq:fanj} directly (Section~\ref{sec:implfans}). For a shallow-water example, Section~\ref{sec:sw} solves \eqref{eq:fanc2} in closed form. There the unknown $\beta$ is the coefficient of $t^j$ in the Riemann invariant $u+2c$, which is $\beta_2$ times a known function of $\alpha$.
+
+\subsection{Edges of the fans}\label{sec:edges}
+Consider the left edge of a fan of family $k$, the ray $\alpha=\sigma_k^-$, which also borders the region $k-1$. The solution is continuous across it. By Lemma~\ref{lem:regions} with $\sigma=\sigma_k^-$, the coefficient of $t^j$ of the continuity condition is
+\begin{equation}\label{eq:edge}
+\vv_j(\sigma_k^-)=(\sigma_k^-\mI-\mA_{k-1})^j\,\vc^{k-1}_{j0}+\known ,
+\end{equation}
+and similarly at the right edge with $\sigma_k^+$, $\mA_k$ and $\vc^k_{j0}$.
+
+We impose the projections of \eqref{eq:edge} onto $\vl_i$, $i\ne k$, with the left eigenvectors at the state of the edge. These are $n-1$ conditions per edge. We do not impose the projection onto $\vl_k$: since $\sigma_k^-=\lambda_k(\vW_{k-1})$, family $k$ is parallel to the edge and invisible on it (Section~\ref{sec:regions}), so this projection contains no unknown of the region. 
+
+\begin{lemma}[Continuity of family $k$]\label{lem:edge}
+Let the equations of the adjacent region and of the fan hold up to order $j$, and let $\vV$ be continuous at the edge up to order $j-1$ and, for the families $i\ne k$, up to order $j$. Then $\vV$ is continuous up to order $j$ also for family $k$.
+\end{lemma}
+
+\begin{proof}
+Let $X(t)$ be the path of the edge. On it, let $\vy(t)$ be the value of $\vV$ from the adjacent region and $\vw(t)$ the value from the fan. By assumption $\vy-\vw=\ve_jt^j+O(t^{j+1})$ with $\vl_i\ve_j=0$ for $i\ne k$. We show $\vl_k\ve_j=0$. All quantities are truncated series, and the equations hold up to the order stated.
+
+In the region $\vy'=(X'\mI-\mA(\vy))\,\partial_x\vV+O(t^j)$, and therefore $\vl_k(\vy)\,\vy'=(X'-\lambda_k(\vy))\,\vl_k(\vy)\,\partial_x\vV+O(t^j)$. The second equation of \eqref{eq:fan} gives $X'=\lambda_k(\vw)+O(t^{j+1})$, and $\lambda_k(\vw)-\lambda_k(\vy)=O(t^j)$. So $\vl_k(\vy)\,\vy'=O(t^j)$.
+
+In the fan, multiply the first equation of \eqref{eq:fan} by $\vl_k(\vw)$. The term with $\partial_\alpha \vV$ is $O(t^{j+1})$, and $X_\alpha=t+O(t^2)$. So $\vl_k(\vw)\,\vw'=O(t^j)$.
+
+Therefore $\vl_k(\vw)\,(\vy'-\vw')=-(\vl_k(\vy)-\vl_k(\vw))\,\vy'+O(t^j)=O(t^j)$. But $\vy'-\vw'=j\,\ve_jt^{j-1}+O(t^j)$, and the coefficient of $t^{j-1}$ is $j\,\vl_k\ve_j=0$.
+\end{proof}
+
+Families $i>k$ are faster than the rays (Figure~\ref{fig:fan}(b)). They enter the fan at its left edge and leave it at its right edge; families $i<k$ do the opposite. The $n-1$ conditions at which a family enters are boundary conditions for the $n-1$ equations \eqref{eq:fanc2}. The $n-1$ conditions at which a family leaves are equations for the adjacent star regions.
+\begin{itemize}
+\item \textbf{Exterior fans}, $k=1$ or $k=n$: all families $i\ne k$ enter from the outer region, which is known. The fan is an initial-value problem in $\alpha$ and can be solved before the star regions.
+\item \textbf{Interior fans}, $1<k<n$: families enter from both star regions. The fan is a two-point boundary-value problem, and it is solved together with the star regions.
+\end{itemize}
+
+\subsection{One linear system per order}\label{sec:levels}
+Let the Riemann solution have $J$ shocks and contacts and $R$ fans, so that $J+R=n$ by (S1). We collect the unknowns of order $j$ in the vector $\vz_j$.
+
+\begin{theorem}[One linear system per order]\label{thm:system}
+Assume \textup{(S1)} and \textup{(S2)}. For every wave pattern, the equations of order $j\ge1$ form a linear system
+\begin{equation}\label{eq:Mj}
+\mM_j\vz_j=\vg_j ,
+\end{equation}
+which has as many equations as unknowns once the equations inside the smooth regions and the fans are eliminated. The matrix $\mM_j$ depends only on $j$ and on the Riemann solution, and $\vg_j$ depends only on the data and on the unknowns of lower order. If $\mM_1,\dots,\mM_K$ are non-singular, then $\vz_1,\dots,\vz_K$ are the Taylor coefficients of the pieces of the solution.
+\end{theorem}
+
+\begin{proof}
+We show that the equations are linear, count them, and identify their solution.
+\begin{itemize}
+\item \emph{Linearity.} Every equation of order $j$ is a coefficient of an expression built from the series and their derivatives by $+,-,\times,\div$ and functions of one variable. For series $\vy=\sum_i\vy_it^i$, the coefficient of $t^j$ of $\vU(\vy)$ is $\vU_{\vV}(\vy_0)\,\vy_j$ plus terms that contain at least two coefficients $\vy_i$ with indices adding up to $j$, hence all at most $j-1$; these terms are \known. Products and quotients behave in the same way. A derivative in $t$ or $x$ multiplies the coefficient of $t^m$ or $x^m$ by $m$, as in the term $(j+1)\,s_{k,j}$ of $X_k'$, and a derivative in $\alpha$ acts on the functions $\vv_j$ and $\xi_{j+1}$ themselves. An unknown of order $j$ therefore occurs only linearly, multiplied by quantities of the Riemann solution and by numbers that depend on $j$.
+\item \emph{Counting.} By Lemmas~\ref{lem:regions} and~\ref{lem:fan}, the equations inside the pieces leave the unknowns $\vc^\nu_{j0}$ of each star region and $n-1$ free constants per fan. Table~\ref{tab:count} counts these unknowns and the equations that connect the pieces. Each wave gives $n-1$ more equations than it has unknowns: a shock or contact has $n$ equations and one unknown, and a fan has $2(n-1)$ equations and $n-1$ unknowns. The $n$ waves therefore give $n(n-1)$ further equations, one for each unknown of the $n-1$ star regions.
+\item \emph{Taylor coefficients.} Under (S1) and (S2) the Taylor coefficients of the solution satisfy all equations, since each of them is the Taylor expansion of the system, of a jump condition, of the ray equations or of the continuity at an edge. If $\mM_1,\dots,\mM_K$ are non-singular, the equations have no other solution. \qedhere
+\end{itemize}
+\end{proof}
+
+For clarity, we restate the equations of order $j$ that make up \eqref{eq:Mj}. The unknowns are $\vc^\nu_{j0}$ in the star regions, $s_{k,j}$ on the shocks and contacts, and $\vv_j(\alpha)$ and $\xi_{j+1}(\alpha)$ in the fans; the outer regions are known.
+
+\medskip\noindent\fbox{\begin{minipage}{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}
+\textbf{Shock or contact $k$}, between the regions $k-1$ and $k$:
+\begin{equation*}
+(j+1)\,s_{k,j}\,\jump{\vU}_0+\vU_{\vV}^+(\sigma_k\mI-\mA_k)^{j+1}\vc^k_{j0}-\vU_{\vV}^-(\sigma_k\mI-\mA_{k-1})^{j+1}\vc^{k-1}_{j0}=\known .
+\tag{\ref{eq:rhj}}
+\end{equation*}
+\textbf{Fan of family $k$}, for $\sigma_k^-\le\alpha\le\sigma_k^+$, with known $\vG_j$ and $H_j$:
+\begin{equation*}
+\begin{aligned}
+(\mA(\vv_0)-\alpha \mI)\,\vv_j'+j\,\vv_j+(\nabla \mA\cdot \vv_j)\,\vv_0'-(j+1)\,\xi_{j+1}\vv_0'&=\vG_j,\\
+(j+1)\,\xi_{j+1}-\nabla\lambda_k\cdot \vv_j&=H_j.
+\end{aligned}
+\tag{\ref{eq:fanj}}
+\end{equation*}
+\textbf{Edges of a fan of family $k$}, for every $i\ne k$:
+\begin{equation*}
+\begin{aligned}
+\vl_i(\vW_{k-1})\big[\vv_j(\sigma_k^-)-(\sigma_k^-\mI-\mA_{k-1})^j\,\vc^{k-1}_{j0}\big]&=\known,\\
+\vl_i(\vW_k)\big[\vv_j(\sigma_k^+)-(\sigma_k^+\mI-\mA_k)^j\,\vc^{k}_{j0}\big]&=\known.
+\end{aligned}
+\tag{\ref{eq:edge}}
+\end{equation*}
+\end{minipage}}
+\medskip
+
+The fans enter $\mM_j$ through \eqref{eq:fanj}, discretised as in Section~\ref{sec:implfans}, not through the free constants of Table~\ref{tab:count}. In the count of Table~\ref{tab:count}, the Euler equations with a rarefaction, a contact and a shock have $n=3$, $J=2$ and $R=1$: there are $6+2+2=10$ unknowns and $6+4=10$ equations.
+
+\begin{table}[t]\centering\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lcll@{}}
+\toprule
+piece & number & unknowns of order $j$, each & equations of order $j$, each\\
+\midrule
+star region & $n-1$ & $n$: the vector $\vc^\nu_{j0}$ & none\\
+shock or contact & $J$ & $1$: the path coefficient $s_{k,j}$ & $n$: the jump conditions \eqref{eq:rhj}\\
+fan & $R$ & $n-1$: the free constants of \eqref{eq:fanc2} & $2(n-1)$: the edge conditions \eqref{eq:edge}\\
+\midrule
+total & & $n(n-1)+J+(n-1)R$ & $nJ+2(n-1)R$\\
+\bottomrule
+\end{tabular}
+\caption{Unknowns and equations of order $j\ge1$ that remain after the equations inside the smooth regions and the fans are eliminated. The outer regions are known. Since $J+R=n$, both totals equal $nJ+2(n-1)R$.}
+\label{tab:count}
+\end{table}
+
+\paragraph{Solvability} By Theorem~\ref{thm:system}, whether an order can be solved depends on the Riemann solution only, not on the derivatives of the data. For a fixed order it can be solved if the jump is small enough \cite[Theorem~1]{LeFlochRaviart1988}. If the solution has no fans, Chen, Huang and Han proved for jumps of any size that all orders can be solved if and only if the generalized Riemann problem has a unique piecewise smooth local solution with the waves of the Riemann solution \cite[Theorem~2.2]{ChenHuangHan2009}. With fans, the solvability is the subject of ongoing work. In all problems of this paper the matrices $\mM_j$ were non-singular, and the medians of the differences between the two implementations of Section~\ref{sec:two} lie between $4\times10^{-13}$ and $3\times10^{-12}$ (Tables~\ref{tab:cross} and~\ref{tab:crossother}).
+
+Algorithm~\ref{alg:grpm} summarises the complete method. In the fans it uses the values of the functions of $\alpha$ at the Chebyshev points $\alpha_0,\dots,\alpha_N$ of $[\sigma_k^-,\sigma_k^+]$ (Section~\ref{sec:implfans}).
+
+\begin{algorithm}[t]
+\caption{Exact solution of $\GRP{m}$ near the origin up to order $K$}\label{alg:grpm}
+\begin{algorithmic}[1]
+\Require functions $\mA,\vU,\vF$; data coefficients $\vc^L_i,\vc^R_i$ for $i\le K$ (zero for $i>m$)
+\State \textbf{order 0:} solve the Riemann problem: states $\vW_\nu$, types and speeds $\sigma_k^\pm$ of the waves; compute $\vv_0(\alpha)$ in every fan
+\For{$j=1,\dots,K$}
+\State compute the coefficients of order $j$ in the two outer regions from \eqref{eq:ck}
+\State evaluate the known terms $\vg_j$ by Taylor-mode automatic differentiation, with the unknowns of order $j$ set to zero (Section~\ref{sec:known})
+\State assemble $\mM_j$ from \eqref{eq:rhj}, \eqref{eq:fanj}, \eqref{eq:edge} and solve $\mM_j\vz_j=\vg_j$ for $\vc^\nu_{j0}$, $s_{k,j}$ and the discretised $\vv_j$
+\State compute the other $\vc^\nu_{pq}$ of order $j$ from \eqref{eq:ck}, and $\xi_{j+1}$ from \eqref{eq:fanj2}
+\EndFor
+\State \Return $\vc^\nu_{pq}$, $s_{k,j}$, $\vv_j$ and $\xi_{j+1}$ for all pieces, and $\vV_0,\dots,\vV_K$ from the piece that contains $x=0$ (Section~\ref{sec:interface})
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{The value at the interface}\label{sec:interface}
+By (S3), $x=0$ lies in one piece for small $t$, and the series of that piece is the Taylor series of the interface value. It represents the interface value at most within its radius of convergence and before a wave reaches $x=0$. If $x=0$ lies in the region $\nu$, then $\vV_j=\vc^\nu_{0j}$. If it lies in a fan (the transonic case $\sigma_k^-<0<\sigma_k^+$), a different ray passes through $x=0$ at each time. The ray $\alpha(t)$ satisfies $X(\alpha(t),t)=0$, that is,
+\begin{equation}\label{eq:sonic}
+\alpha(t)=-\sum_{j=2}^{K+1}\xi_j(\alpha(t))\,t^{j-1}.
+\end{equation}
+Starting from $\alpha=0$, each insertion of $\alpha(t)$ into the right-hand side gives one more correct order. Composition with $\vV=\sum \vv_j(\alpha(t))\,t^j$ yields the coefficients $\vV_j$.
+
+% =====================================================================================================================
+\section{Implementation}\label{sec:impl}
+This section describes how Algorithm~\ref{alg:grpm} is carried out. Section~\ref{sec:rp} solves the Riemann problem of order zero (line 1 of the algorithm), Section~\ref{sec:known} evaluates the known terms $\vg_j$ (line 4), and Section~\ref{sec:implfans} discretises the fans (line 5). Section~\ref{sec:two} describes the two programs that implement the algorithm.
+
+\subsection{Order zero: the Riemann problem}\label{sec:rp}
+The method needs the exact solution of the associated Riemann problem. For the Euler and shallow-water equations the classical exact solvers can be used \cite{Toro2009}. Riemann solvers that construct the wave curves of the system also exist for real gases \cite{ColellaGlaz1985,Quartapelle2003}, for equations of state that are not convex \cite{MullerVoss2006}, for ideal MHD \cite{Torrilhon2002,Torrilhon2003} and for three-phase flow in porous media \cite{Azevedo2010}. For general systems we compute it from $\mA$, $\vU$ and $\vF$ alone, in two steps.
+\begin{enumerate}
+\item \textbf{Wave curves.} Rarefaction and contact curves are integrated from $d\vV/d\varepsilon=\vr_k/(\nabla\lambda_k\cdot \vr_k)$, where $\varepsilon$ is the change of $\lambda_k$, or $d\vV/d\varepsilon=\vr_k/|\vr_k|$ in linearly degenerate families. Hugoniot curves are computed by Newton's method with continuation in the strength.
+\item \textbf{Wave strengths.} The Riemann problem is then a system of $n$ equations for the $n$ wave strengths. It is solved by Newton's method, with damping and continuation in the data if necessary.
+\end{enumerate}
+Both steps work with the variables, the conserved quantities and the speeds divided by their size in the data, so that the result does not depend on the units. A solution is accepted only if it satisfies the jump conditions across shocks and contacts, the Lax inequalities across shocks and equal speeds on both sides of each contact. For the Euler equations the star states of this general solver (implementation A, Section~\ref{sec:two}) agree with the classical solver to $3\times10^{-12}$ on $60$ random problems.
+
+\subsection{The known terms}\label{sec:known}
+The right-hand side $\vg_j$ of \eqref{eq:Mj} collects the known terms of the proof of Theorem~\ref{thm:system}. Since the equations of order $j$ are affine in $\vz_j$, we obtain $\vg_j$ by evaluating them with $\vz_j=0$. This requires the coefficients of $\mA(\vV)$, $\vU(\vV)$ and $\vF(\vV)$ up to order $K$ on the series of every piece. Written out, these coefficients are long: the coefficient of $t^j$ of $\vU(\vy)$ contains one term for each partition of $j$ into at least two parts, for example $21$ terms for $j=8$, each with a higher derivative of $\vU$. We never form these terms or the higher derivatives. Instead, we evaluate $\mA$, $\vU$ and $\vF$ on truncated series, with three operations.
+\begin{itemize}
+\item \textbf{Sums and products.} Two series truncated after $t^K$ are added and multiplied; the coefficients of the result up to $t^K$ are exact.
+\item \textbf{Quotients.} A series is divided by a series with a non-zero constant term, again exactly up to $t^K$.
+\item \textbf{Functions of one variable.} A function $f$ is applied to a series $a_0+d$, where $d$ has no constant term, by $f(a_0+d)=\sum_{i=0}^K\frac1{i!}f^{(i)}(a_0)\,d^i$; terms with $i>K$ are not needed, since $d^i$ starts with $t^i$.
+\end{itemize}
+This arithmetic is Taylor-mode automatic differentiation \cite{GriewankWalther2008,Bettencourt2019}. By (H3), $\mA$, $\vU$ and $\vF$ are built from these operations, so evaluating them on series gives the exact coefficients of $\mA(\vV)$, $\vU(\vV)$ and $\vF(\vV)$ up to $t^K$, for every system and without system-specific formulas. The same code evaluates $\mA$, $\vU$ and $\vF$ on numbers (order $0$), on series in $t$ (on paths and in fans) and on series in $(x,t)$ (in the smooth regions).
+
+\subsection{Fans}\label{sec:implfans}
+The fans are the only pieces whose unknowns are functions, $\vv_j(\alpha)$ and $\xi_{j+1}(\alpha)$. The solver imposes \eqref{eq:fanj} directly, without the eigenvectors that Lemma~\ref{lem:fan} needs along the fan, and discretises the functions of $\alpha$ by collocation.
+
+\paragraph{No eigenvectors in series} We never expand eigenvectors or $\lambda_k(\vV)$ in series. Instead, the second equation of \eqref{eq:fan} is replaced by the characteristic polynomial, $\det(X_t\mI-\mA(\vV))=0$, which contains only $\mA$. The two are equivalent at every order: if the lower orders satisfy \eqref{eq:fanj2}, the coefficient of $t^j$ of this determinant is the left-hand side minus the right-hand side of \eqref{eq:fanj2}, multiplied by $\prod_{i\ne k}(\alpha-\lambda_i(\vv_0))$, which is non-zero inside the fan. The determinant of a matrix of series is computed with series products only, by the Faddeev--LeVerrier recursion \cite{Hou1998}. With $\bm B_0=0$ and $p_n=1$ compute, for $m=1,\dots,n$, $\bm B_m=\mA\bm B_{m-1}+p_{n-m+1}\mI$ and $p_{n-m}=-\operatorname{tr}(\mA\bm B_m)/m$. Then $\det(\lambda\mI-\mA)=\sum_{m=0}^np_m\lambda^m$. The recursion holds for matrices with entries in any commutative ring that contains the rational numbers. It needs only products, traces and divisions by integers, and therefore applies to matrices of truncated power series.
+
+\paragraph{Collocation} The functions of $\alpha$ are represented by their values at the Chebyshev points $\alpha_0,\dots,\alpha_N$ of $[\sigma_k^-,\sigma_k^+]$, and derivatives by the Chebyshev differentiation matrix \cite{Trefethen2000}. Equations \eqref{eq:fanj} are imposed at all points. At the two edge points, \eqref{eq:fanj1} is first multiplied by the left eigenvectors $\vl_i$ at the state of the edge. Then, for each $i\ne k$:
+\begin{itemize}
+\item if family $i$ enters the fan at this edge, the row $i$ is replaced by the projection of \eqref{eq:edge} onto $\vl_i$;
+\item if family $i$ leaves the fan at this edge, this projection is added as an equation for the adjacent star region.
+\end{itemize}
+Each fan thus contributes $n-1$ equations for the star regions, one for each family $i\ne k$ at the edge where it leaves, as in Table~\ref{tab:count}.
+
+\paragraph{Resolution} The resolution parameter is $N$, with $N+1$ Chebyshev points per fan. The coefficient functions are analytic in $\alpha$, so the resolution error decreases geometrically with $N$ \cite{Trefethen2000}. Round-off errors, however, grow with $N$ and $K$. By Lemma~\ref{lem:fan}, the component $\beta_k$ of order $j$ is computed from derivatives of the lower orders with respect to $\alpha$, so that the differentiation matrix acts once more at every order. If $x=0$ lies inside a fan whose rays bend, \eqref{eq:sonic} needs further derivatives with respect to $\alpha$. A larger $N$ therefore does not always give better coefficients. Strong expansions amplify round-off in a second way, also when $x=0$ lies outside the fan. By Lemma~\ref{lem:swe}, the term of order $j$ of a shallow-water signal decays across a fan like $(c/c_L)^{3j/2}$, so that round-off of the size of the coefficients at the head of the fan is amplified by about $(c_L/c_*)^{3j/2}$ relative to the coefficients behind it. For a problem of the form of Section~\ref{sec:sw} with $c_L/c_*=11.9$, $j=8$ and $K=16$, the coefficient of $t^8$ in the star region has relative errors of $2\times10^{-4}$ (A) and $8\times10^{-5}$ (B), and that of $t^{16}$ is wrong by orders of magnitude; both programs warn (Section~\ref{sec:two}). For the flow of Figure~\ref{fig:euler3}, which has $x=0$ inside the fan, the largest error of $\vV_0,\dots,\vV_{16}$ with collocation (implementation B) is $2.8\times10^{-13}$, $3.9\times10^{-11}$, $2.7\times10^{-9}$ and $1.8\times10^{-5}$ for $N=16$, $24$, $32$ and $48$. Where the rays bend at $x=0$ (\ref{app:systems}), it is at least $5\times10^{-4}$ for every $N$ from $12$ to $48$. We use $N=24$ unless stated otherwise.
+
+\subsection{Two implementations}\label{sec:two}
+We have implemented Algorithm~\ref{alg:grpm} twice, without shared code. Both programs take $\mA$, $\vU$ and $\vF$ as ordinary functions, written with $+,-,\times,\div$, real powers, exponentials, logarithms, sines and cosines; another analytic function needs only a rule for its derivatives. Both return the coefficients of all pieces, not only $\vV_0,\dots,\vV_K$; if $x=0$ lies in an outer region or an exterior fan, A computes the other pieces only on request. They differ in how they obtain and solve the systems \eqref{eq:Mj}.
+\begin{itemize}
+\item \textbf{Implementation A} computes the outer regions and the exterior fans first. It collects the unknowns of the star regions, the paths and the interior fans in one vector and writes their equations as one residual function in JAX \cite{jax2018}. It solves them order by order, as in Algorithm~\ref{alg:grpm}, and obtains the matrices $\mM_j$ by automatic differentiation. It works throughout with the scaled variables of Section~\ref{sec:rp} and maps the coefficients back. The unit of time is chosen such that the largest characteristic speed of the data is $2$: the coefficients of $x^pt^q$ in a system of high order differ in size like the wave speeds to the power $q$, and slow waves would make it ill-conditioned. Implementation A divides the jump out of the jump conditions, so that they do not degenerate as the strength of a wave tends to zero, and solves the original conditions instead if its states of order $0$ violate them. It represents a fan narrower than $0.03$ times the distance to the other characteristic speeds by one Taylor polynomial in $\alpha$. In the other fans, and in every fan of a scalar equation, it uses collocation, like B. Like B, A estimates the error of $\vV_0,\dots,\vV_K$: it computes the orders again with the data dilated by $0.8$ and $1.25$ and, if a fan uses collocation, with $N-8$ and $N+8$, and it computes a problem with a narrow fan once more with collocation in every fan. The last comparison matters for a family that is close to linear degeneracy: its fans are narrow, but their profile varies quickly, so that one Taylor polynomial is not accurate. The estimate is the smaller of the two relative changes of the repeated orders, or the larger if no fan uses collocation, so that only the round-off changes; with a narrow fan it is at least the change with collocation. A warns if the estimate exceeds $10^{-6}$ at an order that is not negligible. With $|\vV_j|$ measured relative to the size of the states, the order $j$ is negligible if $|\vV_j|T^j<10^{-10}$, where $T=\min_i|\vV_i|^{-1/i}$ over the orders $i\ge1$ whose coefficients have at least one correct digit (if there are none, $T$ is the time scale of the data).
+\item \textbf{Implementation B} is a self-contained Python program of about $750$ lines, based on NumPy and SciPy. It assembles $\mM_j$ from \eqref{eq:rhj}, \eqref{eq:fanj} with $\xi_{j+1}$ eliminated, and \eqref{eq:edge}, and has its own general Riemann solver. It uses collocation in every fan and rejects fans narrower than $10^{-4}$ times the distance to the other characteristic speeds; with $x=0$ inside a fan that is not much wider, the high orders lose accuracy (in a fan of width $0.005$ times that distance, the relative errors of the orders $6$ to $8$ are $10^{-5}$ to $10^{-2}$ with $N=24$). B estimates the error of $\vV_0,\dots,\vV_K$ by repeating the orders with dilated data, $(x,t)\to(Lx,Lt)$, which changes only the round-off, and with $N-8$ and $N+8$. It takes the smaller of the two changes, also without fans, and warns if it exceeds $10^{-6}$ at an order $j$ with $|\vV_j|T^j\ge10^{-10}\max_i|\vV_i|T^i$, where $T=\min_i|\vV_i|^{-1/i}$ over the last four orders. Like A, it works with the scaled variables of Section~\ref{sec:rp}. It is simpler than A and, on the problems of this paper, faster; its general Riemann solver is less robust than A's, and for very strong waves an exact Riemann solver of the system can be passed to it.
+\end{itemize}
+
+\paragraph{Cost} For the test of Castro and Toro (Section~\ref{sec:ct}), with a rarefaction, a contact, a shock and $83$ unknowns per order, implementation B takes $0.07$ seconds for the orders $1$ to $8$ and $0.17$ seconds for its general Riemann solver, with $N=24$ on one thread of a desktop computer (AMD Ryzen 7 9800X3D); its error check, which computes the orders twice more, raises the time of the orders to $0.20$ seconds, and a call with all defaults takes $0.40$ seconds. Implementation A takes $13.6$ seconds for the first call and $5.8$ seconds for a second call with other data of the same wave pattern, both with its error check. Without the check, a call takes $2.4$ seconds, of which $1.6$ seconds are the tracing and compilation of its JAX functions, which A repeats at every call. Both programs trade speed for generality, and at this speed neither is suitable for use at every interface of an ADER-type scheme. Neither program is optimised. Data-driven surrogates of Riemann solvers have recently shown potential \cite{Magiera2020,Ruggeri2022,Gyrya2024,Peyvan2024,Zhang2026,ZhangDawson2026}. If an optimised version is still too slow, such a surrogate can be considered.
+
+The code was written with the help of Claude Opus 5.5 (Anthropic). Claude Fable 5.2 (Anthropic) and GPT 6.2 Astra (OpenAI) were used as adversarial reviewers that searched the code for errors. The authors designed the verification tests of Section~\ref{sec:validation} and \ref{app:systems}. The code is released with notebooks that reproduce every figure and table of this paper.
+
+% =====================================================================================================================
+\section{Verification for the Euler and shallow-water equations}\label{sec:validation}
+This section verifies the computed coefficients with three tests. Each of them checks a different part of the method.
+\begin{enumerate}
+\item \textbf{The test of Castro and Toro} (Section~\ref{sec:ct}) has a large jump and smooth data that are not polynomials. We compare with TT, with a fine-grid simulation and with the first two orders computed by hand.
+\item \textbf{Exact Euler flows} (Section~\ref{sec:exacttests}) contain shocks with pressure ratios up to $214$, contacts, and fans with pressure ratios down to $0.16$, and test every order up to $16$. Their waves, however, stay on straight lines.
+\item \textbf{A closed formula for the shallow-water equations} (Section~\ref{sec:sw}) tests the bending of the rays and of the edges of a fan, and \ref{app:systems} adds flows whose rays bend at $x=0$.
+\end{enumerate}
+Where no exact solution is known, we compare the two implementations of Section~\ref{sec:two} with each other and with specialised solvers (Section~\ref{sec:general}). Errors and differences of the coefficients are measured order by order and relative to the size of the coefficient of that order,
+\begin{equation}\label{eq:err}
+\frac{\|\widetilde \vV_j-\vV_j\|}{\|\vV_j\|},\qquad \|\vV\|=\max_i|V^{(i)}|/s_i ,
+\end{equation}
+where $s_i$ is a typical size of the component $i$ (for velocities, a sound speed). This measure is invariant under dilations.
+
+\paragraph{Reference simulations} Figures~\ref{fig:ct}--\ref{fig:swe} and Table~\ref{tab:systems} also compare with fine-grid simulations. Such a comparison confirms the low-order terms and the solution as a whole, but not the high-order coefficients. The reason is as follows. For Riemann data, the initial cell values are the same on every grid, and the update depends only on the cell values and on $\Delta t/\Delta x$. The interface value after $n$ steps is therefore the same on every grid, and so is its error. Refinement does not remove the error of the first steps, but only moves it towards $t=0$. For the test of Castro and Toro we use the random choice method \cite{Glimm1965} with the exact Riemann solver of the Euler equations, on staggered grids with van der Corput sampling and a Courant number of at most $0.45$ per half step. The interface value is the solution at $x/t=0$ of the Riemann problem between the two cells adjacent to $x=0$, as in \cite{CastroToro2008}. All other simulations use the MUSCL--Hancock scheme \cite{vanLeer1979,Toro2009} with the monotonised central limiter \cite{vanLeer1977}, applied to $\vV$, and the HLL flux \cite{HLL1983} with Davis' wave speeds \cite{Davis1988}. The Courant number is at most $0.8$. $x=0$ is a face of the uniform grid, with the same number of cells on the left and right of $x=0$. In Figures~\ref{fig:euler3} and~\ref{fig:swe} the simulation is shown at $x=0$ only for $t\ge T/10$, where the error of the first steps is small.
+
+\subsection{The test of Castro and Toro}\label{sec:ct}
+\begin{figure}[t]\centering
+\includegraphics{figs/fig_castro_toro.pdf}
+\caption{Test of Castro and Toro, $\Delta p=10$. (a), (b) Momentum at $x=0$ from TT of orders $1$--$4$ and from the exact series of orders $1$--$4$ and $10$ (implementation A, $N=48$). Grey band: simulation (random choice method, $128\,000$ cells). (c) Distance from the simulation: TT of order $4$ and exact series of the orders $1$, $2$, $4$ and $10$ (maximum in logarithmic time intervals).}
+\label{fig:ct}
+\end{figure}
+
+\begin{table}[t]\centering\small
+\input{tables/tab_castro_toro.tex}
+\caption{Test of Castro and Toro: coefficients of $t^j$ in the momentum $\rho u(0,t)$. The leading coefficient is the same for both.}
+\label{tab:ct}
+\end{table}
+
+Castro and Toro's second test \cite{CastroToro2008} probes $\GRP{m}$ solvers at large jumps. The data for the Euler equations with $\gamma=1.4$ are smooth but not polynomial,
+\begin{align*}
+\rho_L&=1.433903078+g(x-0.3),& u_L&=\tfrac12(x-0.8)^4-0.17355,& p_L&=9.9838+10\Delta p+2(x-0.3)^4,\\
+\rho_R&=1+g(x),& u_R&=\tfrac12(x-0.5)^4,& p_R&=10+2x^4,
+\end{align*}
+where $g(x)=0.8\sin(\pi x/2)+0.1\sin(5\pi x/2)$, with the relative pressure jump $\Delta p=(p_L(0)-p_R(0))/p_R(0)=0.01$, $0.1$, $1$ and $10$. The Riemann solution consists of a rarefaction, a contact and a shock, and $x=0$ lies between the first two.
+
+We compare with TT in the form used in \cite{CastroToro2008}. It works with the conserved variables $\vQ=(\rho,\rho u,E)$, solves the linear Riemann problems for the spatial derivatives with the matrix $\partial\vF/\partial\vQ$ at the leading state, and converts the spatial derivatives into time derivatives by the Cauchy--Kowalevskaya procedure.
+
+Figure~\ref{fig:ct}(a) repeats the experiment of \cite[Fig.~10]{CastroToro2008} for $\Delta p=10$ with TT, and Figure~\ref{fig:ct}(b) shows the exact series. The reference is the random choice simulation with $128\,000$ cells. TT starts with a wrong slope, and raising its order does not bring it closer to the solution. The exact series of order $10$ lies on the simulation (Figure~\ref{fig:ct}(c)).
+
+Table~\ref{tab:ct} lists the Taylor coefficients of the momentum. For $\Delta p=10$, TT overestimates the first derivative by a factor of $24$, and its second coefficient has the wrong sign. For $\Delta p=0.01$ the states on the two sides nearly agree, but their derivatives do not. There the first derivative of TT is accurate to about $1\,\%$, but its third coefficient is wrong by $86\,\%$. 
+
+Two further computations confirm the exact coefficients.
+\begin{itemize}
+\item \textbf{Two implementations.} For all four pressure jumps, implementations A and B agree to $1.8\times10^{-11}$ (Table~\ref{tab:cross}).
+\item \textbf{The first two orders by hand.} The first two orders can also be computed with the classical approach. We integrated the ordinary differential equations for the entropy and for the Riemann invariant $u+\frac{2c}{\gamma-1}$ in the fan at fixed $x/t$, and differentiated the shock relations once and twice, following \cite{BenArtziLi2007,LeFlochRaviart1988,QianLiWang2014}. The resulting $\vV_1$ and $\vV_2$ agree with those of implementation B to $10^{-13}$.
+\end{itemize}
+
+\subsection{Exact Euler flows}\label{sec:exacttests}
+For $\gamma=3$ the one-dimensional Euler equations have an additional symmetry, the projective transformation of time \cite{Ovsiannikov1982}. It maps Riemann solutions to solutions of non-trivial generalized Riemann problems, with waves of any type and strength.
+
+\begin{lemma}[Exact Euler flows \cite{Ovsiannikov1982}]\label{lem:euler3}
+Let $\gamma=3$ and $a\in\R$. Consider the data of a $\GRP{1}$ with $\rho$ and $p$ constant and $u$ linear with the slope $a$ on each side,
+\[
+\rho=\bar\rho_{L,R},\qquad u=\bar u_{L,R}+a\,x,\qquad p=\bar p_{L,R},
+\]
+and let $(\bar\rho,\bar u,\bar p)(x/t)$ be the solution of the associated Riemann problem. Then the solution of the generalized Riemann problem is
+\begin{equation}\label{eq:euler3}
+\rho=\frac{\bar\rho(x/t)}{1+at},\qquad u=\frac{ax+\bar u(x/t)}{1+at},\qquad p=\frac{\bar p(x/t)}{(1+at)^3}.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Let $D=1+at$, $y=x/D$ and $s=t/D$, so that $x/t=y/s$. For any functions $(\bar\rho,\bar u,\bar p)(y,s)$, inserting $\rho=\bar\rho/D$, $u=(ax+\bar u)/D$, $p=\bar p/D^3$ into the Euler equations for density, velocity and pressure in primitive form gives the corresponding equations in $(y,s)$ multiplied by $D^{-3}$, $D^{-3}$ and $D^{-5}$. A discontinuity $y=\sigma s$ remains on $x=\sigma t$, and $u-\sigma=(\bar u-\sigma)/D$ on $x=\sigma t$. In its rest frame the mass flux $\rho(u-\sigma)$, the momentum flux $\rho(u-\sigma)^2+p$ and the total enthalpy $\frac12(u-\sigma)^2+\frac32p/\rho$ are therefore multiplied by $D^{-2}$, $D^{-3}$ and $D^{-2}$ on both sides. Hence the jump conditions and the entropy condition are preserved.
+\end{proof}
+
+The Riemann solution $(\bar\rho,\bar u,\bar p)(x/t)$ may have any number of shocks, contacts and rarefactions, and \eqref{eq:euler3} has the same waves, at the same positions $x/t$ and with jumps of any size. With the state $(\bar\rho_0,\bar u_0,\bar p_0)$ at $x/t=0$, the interface values are $\tau(0,t)=(1+at)/\bar\rho_0$, $u(0,t)=\bar u_0/(1+at)$ and $p(0,t)=\bar p_0/(1+at)^3$, so that the coefficients of $u$ and $p$ at order $j$ are $\bar u_0(-a)^j$ and $\bar p_0\frac{(j+1)(j+2)}2(-a)^j$.
+
+We use $a=1$. Table~\ref{tab:exact} lists the data of six such flows and the largest error over all orders. In the two flows without a fan, the coefficients are exact to round-off at every order up to $16$. A large density ratio across the contact amplifies the round-off at the highest orders: for two shocks with a density ratio of $1000$ across the contact, the error at order $16$ is $1.7\times10^{-4}$ with A and $24$ with B, and for the mirror image of this flow $1.7\times10^{-6}$ and $2.2$; both programs warn. With fans the error is at most $2.0\times10^{-11}$ with implementation A and $3.9\times10^{-11}$ with B. Both are largest with $x=0$ inside the fan: the interface value is then the collocated $\vv_j$ itself, whereas the star regions receive only $n-1$ of its components, at the edges of the fan (Section~\ref{sec:implfans}). In these flows the rays are straight, so that $\alpha(t)=0$ in \eqref{eq:sonic}. Figure~\ref{fig:euler3} shows the flow with $x=0$ inside the fan. The exact series of order $16$ lies on the exact solution, in space and at $x=0$, and the simulation agrees with both, while TT starts with a wrong slope.
+
+\begin{table}[t]\centering\small\setlength{\tabcolsep}{3pt}
+\input{tables/tab_exact.tex}
+\caption{Exact Euler flows \eqref{eq:euler3} with $\gamma=3$ and $a=1$, that is, with the data $\rho=\bar\rho_{L,R}$, $u=\bar u_{L,R}+x$, $p=\bar p_{L,R}$ of Lemma~\ref{lem:euler3}: largest relative error \eqref{eq:err} of $\vV_0,\dots,\vV_{16}$ with the implementations A and B, $N=24$, each with its own general Riemann solver. S: shock, C: contact, R: rarefaction.}
+\label{tab:exact}
+\end{table}
+
+\begin{figure}[t]\centering
+\includegraphics{figs/fig_euler3.pdf}
+\caption{Exact Euler flow \eqref{eq:euler3} with $\gamma=3$ and $a=1$, the shock tube with $x=0$ inside the fan of Table~\ref{tab:exact}: $(\rho,u,p)=(1,\,1.45+x,\,1)$ for $x<0$ and $(0.45,\,1.45+x,\,0.3)$ for $x>0$. (a)--(c) Solution at $t=0.3$: exact solution (grey band), exact series of order $16$ in all pieces (black) and simulation with $\Delta x=5.2\times10^{-4}$ (dots). (d)--(f) Values at $x=0$: exact solution, exact series and TT of order $16$, and simulation for $t\ge T/10$ (circles).}
+\label{fig:euler3}
+\end{figure}
+
+
+\subsection{A closed formula for the shallow-water equations}\label{sec:sw}
+\begin{figure}[t]\centering
+\includegraphics{figs/fig_swe.pdf}
+\caption{Shallow-water problem of Section~\ref{sec:sw} with $(h_L,u_L)=(2,-1)$, $(h_R,u_R)=(1,2.5)$, $j=2$ and $b=1$, so that $c_L/c_*=1.52$. (a), (b) Solution at $t=0.12$: exact series of order $10$ in all pieces (black) and simulation with $\Delta x=3.7\times10^{-4}$ (dots). (c), (d) Values at $x=0$: exact series and TT of order $10$, the formula \eqref{eq:A2} with $A_1$ and with $A_1$ and $A_2$, and simulation for $t\ge T/10$ (circles).}
+\label{fig:swe}
+\end{figure}
+
+The flows of Section~\ref{sec:exacttests} keep every wave on a straight line. The following problems for the shallow-water equations bend the rays and the edges of a fan, and the first two terms of their solution at $x=0$ are known in closed form.
+
+For the shallow-water equations \eqref{eq:sweq}, the Riemann invariant $u+2c$ is constant along the characteristics of speed $u+c$, and $u-2c$ along those of speed $u-c$. Consider right data that are constant, and left data that are constant except for a term of order $j$,
+\[
+u+2c=u_L+2c_L+b\,x^j,\qquad u-2c=u_L-2c_L,\qquad x<0.
+\]
+The Riemann solution consists of two rarefactions, and $x=0$ lies in the star region between them, with the state $(u_*,c_*)$. Up to order $j-1$ the data are those of the Riemann problem, so that $\vV_1,\dots,\vV_{j-1}$ vanish, and up to order $j$ only the terms of order $0$ and $j$ are non-zero.
+
+\begin{lemma}[A signal in shallow water]\label{lem:swe}
+In the left outer region, on the ray $\alpha$ of the first fan and in the star region, the term of order $j$ in $u+2c$ is
+\begin{equation}\label{eq:swpieces}
+b\,\bigl(x-(u_L+c_L)t\bigr)^j,\qquad b\,(-2c_L)^j\Bigl(\frac{c}{c_L}\Bigr)^{3j/2}t^j,\qquad
+b\,\Bigl(\frac{c_*}{c_L}\Bigr)^{j/2}\bigl(x-(u_*+c_*)t\bigr)^j,
+\end{equation}
+where $c$ is the sound speed of the Riemann solution on the ray $\alpha$. At $x=0$, the coefficient of $t^j$ in $(u+2c)(0,t)$ is
+\begin{equation}\label{eq:speed}
+(-k)^j\,b,\qquad k=(u_*+c_*)\sqrt{c_*/c_L} .
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+In the left outer region the term of order $j$ in $u+2c$ is carried with the constant speed $u_L+c_L$, which gives the first expression. Inside the fan, $u+2c$ is constant at order zero, and $\alpha=u-c$, so that $dc/d\alpha=-\frac13$ and $\lambda_2-\alpha=2c$. In the coordinates \eqref{eq:fan}, $X_\alpha\partial_t(u+2c)+(\lambda_2-X_t)\,\partial_\alpha(u+2c)=0$, and its coefficient of $t^j$ is $j\beta+2c\,\beta'=0$ for the coefficient $\beta(\alpha)$ of $t^j$ in $u+2c$. Hence $\beta$ is proportional to $c^{3j/2}$. On the left edge of the fan, $x=(u_L-c_L)t$, the first expression equals $b\,(-2c_L)^jt^j$, which fixes the factor and gives the second expression. In the star region, for the same reason as in the left outer region, the term of order $j$ is $B\,(x-(u_*+c_*)t)^j$ with a constant $B$, and continuity at the right edge of the fan, $x=(u_*-c_*)t$, gives $B\,(-2c_*)^j=b\,(-2c_L)^j(c_*/c_L)^{3j/2}$, that is, $B=b\,(c_*/c_L)^{j/2}$. At $x=0$ the third expression gives \eqref{eq:speed}. The second rarefaction does not contribute, because the characteristics of speed $u_*+c_*$ that reach $x=0$ come from the first fan.
+\end{proof}
+
+More is true. The equations do not change if $x$ and $t$ are multiplied by the same factor $\lambda$, and the data change only by $b\to\lambda^jb$. Hence $\vV(0,t)$ depends only on $s=b\,t^j$: the coefficient $\vV_m$ of $t^m$ satisfies $\vV_m(\lambda^jb)=\lambda^m\vV_m(b)$, and since it is a polynomial in $b$ (Theorem~\ref{thm:system}), it vanishes unless $j$ divides $m$. Moreover, $u-2c=u_R-2c_R$ at $x=0$, and
+\begin{equation}\label{eq:A2}
+\begin{gathered}
+(u+2c)(0,t)=u_*+2c_*+A_1s+A_2s^2+O(s^3),\qquad A_1=(-k)^j,\\
+A_2=j\,k^{2j}\Bigl[\frac{3}{4(u_*+c_*)}+\frac{3j+2}{16(j+1)}\Bigl(\frac1{c_*}-\frac1{c_L}\Bigr)\Bigr].
+\end{gathered}
+\end{equation}
+The first term needs only the Riemann solution. The second term comes from the change of the characteristic that reaches $x=0$ by the signal itself: the signal changes the speed of the characteristic in the left outer region and in the star region, moves the edges of the fan and bends its rays, and so changes the time in which the characteristic crosses the fan (\ref{app:swe}).
+
+For three such problems, with $(h_L,u_L;\,h_R,u_R)$ equal to $(1.25,-0.85;\,0.95,0.9)$, $(2,-1;\,1,2.5)$ and $(3,-3;\,1.2,2)$, so that $c_L/c_*=1.23$, $1.52$ and $1.71$, and with $b=1$, $j=1,2,4,8$ and $K=3j$, implementations A and B reproduce $A_1$ to $5\times10^{-13}$ and $A_2$ to $4\times10^{-11}$, and all other coefficients below $t^{3j}$ vanish. Figure~\ref{fig:swe} shows the problem with $c_L/c_*=1.52$ for $j=2$ and $b=1$. The formula with $A_1$ and $A_2$ lies on the exact series, the formula with $A_1$ alone leaves it as $s$ grows, and TT has a wrong coefficient of $t^2$. The solver therefore captures the bending of the rays and of the edges of the fan.
+
+
+\subsection{Comparisons without an exact solution}\label{sec:general}
+We compare the two implementations with each other and implementation A with specialised solvers (Table~\ref{tab:cross}).
+
+\paragraph{Two implementations} Each implementation uses its own general Riemann solver, so the two computations are independent from order $0$ on. Since A uses $N=32$ and B uses $N=24$, the comparison also detects errors of the discretisation of the fans. On $30$ random Euler problems with density and pressure ratios up to $30$, velocity differences up to $4$, data of degree $4$ and $K=8$, the median of the largest relative difference over the orders $0,\dots,8$ is $7.2\times10^{-13}$, and $28$ of the $30$ problems agree to $6\times10^{-11}$. The other two have $x=0$ inside a fan, where the collocation is least accurate (Section~\ref{sec:implfans}): one agrees to $3.2\times10^{-10}$, and the other is a strong expansion, by a factor of $170$ in pressure, where the two computations differ by $4.6\times10^{-7}$ at order $8$. There B converges as $N$ grows ($N=32$ and $N=48$ agree to $1.7\times10^{-9}$), while A at $N=32$ still differs from B at $N=32$ by $3.8\times10^{-7}$.
+
+\paragraph{Specialised solvers} For the Euler and shallow-water equations we also compare with two solvers that we wrote for these systems before the general one. They represent the solution by the same power series and use the same ray coordinates in the fans, but they take order zero from the classical exact Riemann solvers \cite{Toro2009} and use the structure of their system. The Euler solver projects the equations in a fan onto the left eigenvectors, which are known in closed form, and the shallow-water solver works with the Riemann invariants $u\pm2c$. The comparison therefore tests the general Riemann solver of Section~\ref{sec:rp} and the characteristic polynomial in the fans (Section~\ref{sec:implfans}). The states at $x=0^\pm$ are fixed, and the derivatives of orders $1$ to $5$ of the conserved variables are random. On nine Euler problems, two of them with $x=0$ inside a fan, the largest difference between implementation A and the specialised solver is $2.0\times10^{-12}$ relative to the largest coefficient. On six shallow-water problems, two of them with $x=0$ inside a fan, it is $1.1\times10^{-12}$.
+
+\paragraph{Other units} A change of units turns a $\GRP{m}$ into the same problem: with masses multiplied by $\lambda$ and velocities by $\mu$, and the constants of the system changed accordingly, the coefficients become $\mS\vV_j\mu^j$ with a diagonal matrix $\mS$. We solved three of the random Euler problems (two with $x=0$ inside a fan, one of them the strong expansion above), the seven van der Waals and MHD problems of \ref{app:systems} and two shallow-water problems again with $\lambda=10^{\pm6}$ or $\mu=10^{\pm3}$ ($K=8$) and mapped the coefficients back. Where $x=0$ lies outside the fans, those of A agree with the original ones to $1.2\times10^{-13}$ and those of B to $1.8\times10^{-11}$. Where it lies inside a fan, they agree to $5.6\times10^{-9}$ (A) and $2.5\times10^{-9}$ (B), the size of the round-off of the collocation there. The exact flows of Table~\ref{tab:exact} in SI-like and cgs-like units have errors of at most $5.4\times10^{-11}$ with A and $1.3\times10^{-11}$ with B.
+
+\begin{table}[t]\centering\small\setlength{\tabcolsep}{4.5pt}
+\input{tables/tab_crosscheck.tex}
+\caption{Implementation A compared with implementation B ($N=32$ in A and $N=24$ in B) and with the specialised solvers ($N=24$ in A and $N=48$ in the specialised solvers), $K=8$. Median and largest value, over the problems of each line, of the largest relative difference \eqref{eq:err} at the orders $0$ to $8$; for the specialised solvers, the difference is relative to the largest coefficient.}
+\label{tab:cross}
+\end{table}
+
+% =====================================================================================================================
+\FloatBarrier
+\section{Conclusions}\label{sec:conclusions}
+We have presented an exact solver for the generalized Riemann problem that computes the Taylor coefficients of the solution to any order. Theorem~\ref{thm:system} restates the known linear structure of the higher orders \cite{Harabetian1986,LeFlochRaviart1988,ChenHuangHan2009} in the form that the solver uses: one square linear system per order, whose matrix is fixed by the order and the Riemann solution alone. Truncated power series for all pieces, ray coordinates in the fans, the characteristic polynomial in place of the eigenvalue and Taylor-mode automatic differentiation turn this structure into one program. It needs only $\mA$, $\vU$ and $\vF$, and the method applies to every wave pattern and every system that satisfies the assumptions of Section~\ref{sec:grp}, provided that the systems of all orders are non-singular. 
+
+The exact Euler flows of Table~\ref{tab:exact}, which contain shocks with pressure ratios up to $214$, contacts, and fans with pressure ratios down to $0.16$, confirm the coefficients at $x=0$ to ten digits or more, up to order $16$. The closed formula for the shallow-water equations confirms the bending of rays and fan edges. Two implementations without shared code agree with each other, and implementation A agrees with specialised solvers for the Euler and shallow-water equations. The exact coefficients also show how far an approximate solver can be from them: in the test of Castro and Toro, TT overestimates the first time derivative of the momentum by a factor of $24$ at the largest jump.
+
+Several limitations remain. The system must be strictly hyperbolic. Every family must be genuinely nonlinear or linearly degenerate, which excludes the composite waves that occur, for example, in MHD \cite{BrioWu1988}; the MHD problems of \ref{app:systems} have none. The solution must not contain a vacuum. $\mA$, $\vU$ and $\vF$ must be given by formulas, which excludes equations of state given by tables or by formulas with switches. For large jumps, a general theory of the local structure (S2) is lacking if the solution contains fans (Section~\ref{sec:levels}). A theory is also lacking for the radius of convergence in time of the series at the interface. Round-off limits the accuracy of the high orders where $x=0$ lies inside a fan whose rays bend or inside a weak fan, behind strong expansions, and with a large density ratio across a contact (Sections~\ref{sec:implfans}, \ref{sec:two} and~\ref{sec:exacttests}); both programs estimate this error and warn if it is large. The present programs are not efficient enough to be used in an ADER-type scheme.
+
+Ongoing work investigates these limitations and tries to address them.
+
+% =====================================================================================================================
+\appendix
+\section{Further systems}\label{app:systems}
+For the systems of this appendix, only $\mA$, $\vU$ and $\vF$ are replaced; the programs are not changed. This appendix gives five examples: three systems with exact solutions, among them fans between two star regions (Section~\ref{sec:edges}) and rays that bend at $x=0$, a real gas and planar MHD.
+
+\paragraph{Burgers equations in mixed variables}
+Let $\mR\in\R^{n\times n}$ be invertible, $\vV=\mR \vw$, and $\partial_tw_i+\partial_x(w_i^2/2)=0$, $i=1,\dots,n$. Then $\vV$ satisfies the coupled system $\partial_t\vV+\partial_x\vF(\vV)=0$ with $\vF=\mR\,(\frac12w_i^2)_i$ and $\mA(\vV)=\mR\diag(\vw)\mR^{-1}$. The solver sees a full matrix and does not know that the system can be decoupled. The exact interface value follows from the implicit equation $w_i(0,t)=w_i(x_0,0)$, $x_0=-t\,w_i(x_0,0)$. This family contains interior fans and shocks, two interior fans in one solution, and $x=0$ inside an interior fan.
+
+\paragraph{Transport through a fan}
+Let $w$ satisfy Burgers' equation and let $q_\pm$ satisfy $\partial_tq_\pm+\partial_x(a_\pm(w)\,q_\pm)=0$ with rational functions $a_-(w)<w<a_+(w)$. If $w=w_L$ for $x<0$ and $w=w_R>w_L$ for $x>0$, the field $q_+$ crosses the fan $w=x/t$ from the left and $q_-$ crosses it from the right. Characteristics give the exact interface values: with the edge $e=w_L$ for $q_+$ and $e=w_R$ for $q_-$,
+\[
+q_\pm(0,t)=H\,q_\pm\big((e-a_\pm(e))\,\theta t,\,0\big),\qquad \theta=\exp\Big(-\int_e^0\frac{d\xi}{a_\pm(\xi)-\xi}\Big),\qquad H=\exp\Big(-\int_e^0\frac{a_\pm'(\xi)\,d\xi}{a_\pm(\xi)-\xi}\Big).
+\]
+This tests the two-point boundary-value problem in an interior fan and rational arithmetic. We use $\vV=\vU=(q_-,w,q_+)$, $\vF=(a_-(w)q_-,\frac12w^2,a_+(w)q_+)$ with $a_-(w)=-2+0.22\,w+\frac{0.18}{2+w}$, $a_+(w)=1.9-0.23\,w+\frac{0.27}{2+w}$, $w_L=-0.55$ and $w_R=0.75$.
+
+\paragraph{Rays that bend at $x=0$}
+Let $\partial_tq+a\,\partial_xq=0$ and $\partial_tw+\partial_x(\frac12w^2+qw)=0$, with the characteristic speeds $a$ and $w+q$, and let $q=q_L$, $w=w_L$ for $x<0$ and $q=q_R+bx$, $w=w_R$ for $x>0$. The contact $x=at$ separates $q=q_L$ from $q=q_R+b(x-at)$. To its right, $w$ changes along the characteristics according to $dX/dt=w+q$ and $dw/dt=-bw$, and the rays of the fan of $w$ are
+\[
+X(\alpha,t)=(\alpha-q_R)\,\frac{\sinh bt}{b}+\frac{q_R(e^{bt}-1)-a(e^{bt}-1-bt)}{b},
+\]
+which bend at every order. If the fan contains $x=0$, the ray $\alpha(t)$ with $X(\alpha(t),t)=0$ gives
+\[
+w(0,t)=(\alpha(t)-q_R)\,e^{-bt}=-e^{-bt}\,\frac{q_R(e^{bt}-1)-a(e^{bt}-1-bt)}{\sinh bt},\qquad q(0,t)=q_R-abt.
+\]
+We use $a=-1$, $q_L=0.5$, $w_L=-0.36$, $q_R=0.2$, $b=0.5$ and $w_R=0.6$. A third field with $\partial_tz+2\,\partial_xz=0$, $z_L=1$ and $z_R=2$ makes the fan an interior one, with $z(0,t)=z_L$.
+
+Table~\ref{tab:exactother} lists the largest errors. Where the rays bend, collocation loses its accuracy at high orders (Section~\ref{sec:implfans}): B has errors of $1.0\times10^{-5}$ and $1.8\times10^{-6}$ at order $8$, A $2.5\times10^{-5}$ and $1.7\times10^{-5}$, and both above $1$ at order $16$. A separate test of a wave path is a curved interior shock in mixed Burgers variables with linear data $u_{l,r}+b_{l,r}x$, for which
+\[
+X(t)=t\,\frac{u_l\sqrt{1+b_rt}+u_r\sqrt{1+b_lt}}{\sqrt{1+b_rt}+\sqrt{1+b_lt}} .
+\]
+The path coefficients $s_{k,0},\dots,s_{k,16}$ have relative errors of at most $5.0\times10^{-15}$ (A) and $1.0\times10^{-14}$ (B).
+
+\begin{table}[!ht]\centering\small\setlength{\tabcolsep}{4.5pt}
+\input{tables/tab_exact_other.tex}
+\caption{Exact solutions of further systems: largest relative error \eqref{eq:err} of $\vV_0,\dots,\vV_K$ with the implementations A and B, $N=24$. $^*$ up to $K=8$.}
+\label{tab:exactother}
+\end{table}
+
+\paragraph{Van der Waals gas} The Euler equations with $p=\mathcal RT/(\tau-b)-a/\tau^2$, $e=c_vT-a/\tau$, $\gamma=1+\mathcal R/c_v$ and $E=\rho e+\frac12\rho u^2$. The last row of $\mA$ is $(0,\rho c^2,u)$ with the rational function $\rho c^2=\gamma\tau(p+a/\tau^2)/(\tau-b)-2a/\tau^2$. We use $\gamma=1.4$, $a=0.5$ and $b=0.1$.
+
+\paragraph{Planar ideal MHD} The magnetic field has the constant normal component $B_x$ and no out-of-plane component. In the variables $\vV=(\tau,u,v,B,p)$ with $B=B_y$,
+\begin{align*}
+\partial_t\tau+u\,\partial_x\tau-\tau\,\partial_xu&=0,& \partial_tu+u\,\partial_xu+\tau(\partial_xp+B\,\partial_xB)&=0,\\
+\partial_tv+u\,\partial_xv-\tau B_x\,\partial_xB&=0,& \partial_tB+u\,\partial_xB+B\,\partial_xu-B_x\,\partial_xv&=0,\\
+\partial_tp+u\,\partial_xp+\gamma p\,\partial_xu&=0,
+\end{align*}
+$\vU=(\rho,\rho u,\rho v,B,E)$, $\vF=(\rho u,\ \rho u^2+p+\frac12B^2,\ \rho uv-B_xB,\ uB-vB_x,\ u(E+p+\frac12B^2)-B_xBv)$, $E=\frac p{\gamma-1}+\frac12\rho(u^2+v^2)+\frac12B^2$. We use $\gamma=\frac53$ and $B_x=0.75$. This is a $5\times5$ system with fast and slow waves, and the slow rarefactions are fans between two star regions.
+
+\paragraph{Results} Table~\ref{tab:crossother} compares the implementations A and B on three problems for the van der Waals gas, four for planar MHD and ten random problems for planar MHD, with data of degree $4$ and $K=8$. All differences are below $4\times10^{-11}$. Table~\ref{tab:systems} compares the series of order $8$ with simulations with $256\,000$ cells, on the three problems for the van der Waals gas and the four for planar MHD. Their states at $x=0^\pm$ are fixed, and the other coefficients of their data of degree $4$ are random. In most cases the frame is chosen such that $x=0$ lies midway between its neighbouring waves. The final time is $T=0.15$. The two implementations agree, and up to $t=T/2$ the series of order $8$ differs from that of order $16$ by less than $10^{-9}$, so that there the differences are errors of the simulations; at $t=T$ the truncation of the series is below $5\%$ of the differences, except for MHD, R/R/C/R/R and S/S/C/S/S, where it is $8.5\times10^{-9}$ and $1.6\times10^{-7}$. Without shocks they lie between $10^{-8}$ and $5\times10^{-7}$. With shocks they lie between $10^{-8}$ and $2\times10^{-6}$, except for two shocks that move apart in the van der Waals gas, where they reach $10^{-4}$. If $x=0$ lies in a fan, the difference is inversely proportional to $t$, and extrapolation from the two finest grids reduces it at $t=T$ from $8\times10^{-5}$ to $1.4\times10^{-6}$.
+
+\begin{table}[!ht]\centering\small\setlength{\tabcolsep}{4.5pt}
+\input{tables/tab_crosscheck_other.tex}
+\caption{Further systems: implementations A ($N=32$) and B ($N=24$), $K=8$. Median and largest value, over the problems of each line, of the largest relative difference \eqref{eq:err} at the orders $0$ to $8$.}
+\label{tab:crossother}
+\end{table}
+
+\begin{table}[!ht]\centering\small
+\setlength{\tabcolsep}{4pt}\input{tables/tab_systems.tex}
+\caption{Largest relative difference between the series of order $8$ (implementation A, $N=32$) and simulations with $256\,000$ cells at four times. Last column: difference from the Richardson extrapolation of the two finest grids at $t=T$, which is meaningful if the error of the simulation is of first order.}
+\label{tab:systems}
+\end{table}
+
+% =====================================================================================================================
+\FloatBarrier
+
+\section{The second term of the shallow-water formula}\label{app:swe}
+We derive $A_2$ in \eqref{eq:A2}. Let $w=u+2c$ and $z=u-2c$, so that $u+c=\frac14(3w+z)$ and $u-c=\frac14(w+3z)$. By \eqref{eq:sweq}, $w$ is constant along the characteristics of speed $u+c$, and $z$ along those of speed $u-c$. In the left outer region $z=z_L=u_L-2c_L$, and in the star region $z=z_R=u_R-2c_R$, because the characteristics of speed $u-c$ come there from the left data and, through the second fan, from the right data. In particular $z(0,t)=z_R$. Let the characteristic of speed $u+c$ that reaches $(0,t)$ start at $x_0$. Then $w(0,t)=w_L+\delta$ exactly, with $w_L=u_L+2c_L$ and $\delta=b\,x_0^j$, and $\delta=A_1s+O(s^2)$ by \eqref{eq:speed}. We follow this characteristic backwards in time and keep the terms of first order in $\delta$. On it $w=w_L+\delta$, so that its speed is $\frac14(3w_L+3\delta+z)$.
+
+In the fan, $z$ is constant on each ray, and $X_t=u-c=\alpha+\frac14\beta t^j+O(s^2)$, where $\beta(\alpha)$ is the coefficient of $t^j$ in $w$ on the ray $\alpha$, the second expression in \eqref{eq:swpieces}. The rays are therefore $X=\alpha t+X_{j+1}(\alpha)\,t^{j+1}+O(s^2)$ with $X_{j+1}=\beta/(4(j+1))$. At the points of the characteristic $\beta t^j=\delta$ to first order, so that $X_{j+1}t^{j+1}=\delta t/(4(j+1))$ there.
+
+\emph{Star region.} The speed is $\lambda_*+\frac34\delta$ with $\lambda_*=u_*+c_*$. The characteristic meets the right edge of the fan, the ray $\alpha_*=u_*-c_*$, at the time $t_2$ with $-(\lambda_*+\frac34\delta)(t-t_2)=\alpha_*t_2+\delta t_2/(4(j+1))$. With its value $t_2^0=\lambda_*t/(2c_*)$ for $\delta=0$,
+\[
+\frac{t_2}{t_2^0}=1+\delta\Bigl(\frac{3}{4\lambda_*}-\frac{3}{8c_*}+\frac{1}{8(j+1)c_*}\Bigr).
+\]
+
+\emph{Fan.} On the characteristic, the ray $\alpha(t)$ satisfies $X_\alpha\alpha'=(u+c)-X_t=2c$, where $c=c_0(\alpha)+\delta/4$, $c_0(\alpha)=\frac13(w_L-\alpha)$ is the sound speed of the Riemann solution, and $X_\alpha=t\,(1+X_{j+1}'t^j)$. Since $dc_0/d\alpha=-\frac13$ and $\beta$ is proportional to $c_0^{3j/2}$, $X_{j+1}'t^j=-j\delta/(8(j+1)c_0)$. With $\varphi=-\frac32\ln c_0$ the equation becomes $d\varphi/dt=(1+\varepsilon)/t$, where $\varepsilon=(3j+2)\,\delta/(8(j+1)c_0)$. For $\delta=0$, $c_0t^{2/3}$ is constant on the characteristic. It meets the left edge, the ray $\alpha_L=u_L-c_L$, at the time $t_1$ with
+\[
+\frac{t_1}{t_2}=\Bigl(\frac{c_*}{c_L}\Bigr)^{3/2}\Bigl(1+\int_{t_1}^{t_2}\varepsilon\,\frac{dt}{t}\Bigr),\qquad
+\int_{t_1}^{t_2}\varepsilon\,\frac{dt}{t}=\frac{3(3j+2)}{16(j+1)}\Bigl(\frac1{c_*}-\frac1{c_L}\Bigr)\delta,
+\]
+because $\int_{t_1}^{t_2}dt/(c_0t)=\frac32\,(1/c_*-1/c_L)$ for $\delta=0$.
+
+\emph{Left outer region.} The characteristic leaves the fan at $x_1=\alpha_Lt_1+\delta t_1/(4(j+1))$ and has the speed $\lambda_L+\frac34\delta$ with $\lambda_L=u_L+c_L$. Hence
+\[
+x_0=x_1-\bigl(\lambda_L+\tfrac34\delta\bigr)t_1=-2c_Lt_1\Bigl(1+\frac{3\delta}{8c_L}-\frac{\delta}{8(j+1)c_L}\Bigr).
+\]
+
+The product of the three factors is $x_0=-kt\,(1+E\delta)$ with
+\[
+E=\frac{3}{4\lambda_*}+\frac{3j+2}{16(j+1)}\Bigl(\frac1{c_*}-\frac1{c_L}\Bigr),
+\]
+since $-2c_Lt_2^0(c_*/c_L)^{3/2}=-kt$. Then $w(0,t)-w_L=b\,x_0^j=A_1s\,(1+jE\delta)+O(s^3)=A_1s+jA_1^2Es^2+O(s^3)$, which is \eqref{eq:A2}, because $A_1^2=k^{2j}$.
+
+\section*{CRediT authorship contribution statement}
+\textbf{Yucheng Zhang:} Conceptualization, Methodology, Software, Validation, Formal analysis, Writing -- original draft, Writing -- review \& editing, Visualization. \textbf{Digvijay Wadekar:} Methodology, Validation, Writing -- review \& editing. \textbf{Clint Dawson:} Conceptualization, Methodology, Writing -- review \& editing, Supervision, Project administration, Funding acquisition.
+
+\section*{Declaration of competing interest}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Acknowledgements}
+This work was supported by the U.S. National Science Foundation under Award No.~2208461.
+
+We gratefully acknowledge the Texas Advanced Computing Center (TACC) at The University of Texas at Austin for providing computational resources under allocations PHY26026 and PHY26029, and the computing staff of the Institute for Advanced Study for their support. We also acknowledge support in the form of complimentary academic subscriptions from OpenAI (ChatGPT for Academic Researchers) and Anthropic (Claude for Scientists).
+
+\section*{Data availability}
+\begin{sloppypar}
+The code and data that reproduce all results are available at \url{https://github.com/YuchengZhang331/exact-grpm}.
+\end{sloppypar}
+
+\section*{Declaration of generative AI and AI-assisted technologies in the manuscript preparation process}
+During the preparation of this work, the authors used Claude Opus 5.5 (Anthropic), Claude Fable 5.2 (Anthropic) and GPT 6.2 Astra (OpenAI) to assist with the literature search, code development, and the critical review and refinement of this manuscript. The use of AI tools in developing the code is described in Section~\ref{sec:two}. All such use was closely supervised by the authors. The authors take full responsibility for the scientific content, accuracy, and integrity of this paper.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{refs}
+
+\end{document}

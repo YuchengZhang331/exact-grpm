@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "An exact generalized Riemann problem solver of arbitrary order for strictly hyperbolic systems"
+license: MIT
+repository-code: "https://github.com/YuchengZhang331/exact-grpm"
+authors:
+  - family-names: Zhang
+    given-names: Yucheng
+    affiliation: "Oden Institute for Computational Engineering and Sciences, The University of Texas at Austin"
+  - family-names: Wadekar
+    given-names: Digvijay
+    affiliation: "Oden Institute for Computational Engineering and Sciences, The University of Texas at Austin"
+  - family-names: Dawson
+    given-names: Clint
+    affiliation: "Oden Institute for Computational Engineering and Sciences, The University of Texas at Austin"
+preferred-citation:
+  type: article
+  title: "An exact generalized Riemann problem solver of arbitrary order for strictly hyperbolic systems"
+  authors:
+    - family-names: Zhang
+      given-names: Yucheng
+    - family-names: Wadekar
+      given-names: Digvijay
+    - family-names: Dawson
+      given-names: Clint
+  journal: "arXiv preprint arXiv:2612.21518"
+  year: 2026
+  url: "https://arxiv.org/abs/2612.21518"

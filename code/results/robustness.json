@@ -1,0 +1,217 @@
+{
+"lemma5": [
+{
+"impl": "A",
+"label": "order 8 and 16",
+"outcome": "warned",
+"error": 18342528.806267362,
+"errors": [
+0.0002157504285528189,
+18342528.806267362,
+0.0
+],
+"warned": true,
+"message": "The coefficients change by up to 1e+00 (relative) when the orders are computed again with the data dilated and",
+"seconds": 19.651135683059692,
+"peak_MB": 743.5234375
+},
+{
+"impl": "B",
+"label": "order 8 and 16",
+"outcome": "warned",
+"error": 5930793.976504954,
+"errors": [
+7.541906479580085e-05,
+5930793.976504954,
+0.0
+],
+"warned": true,
+"message": "The coefficients change by up to 6e+00 (relative) when the orders are repeated with the data dilated and with ",
+"seconds": 1.3094055652618408,
+"peak_MB": 743.5234375
+}
+],
+"top_orders": [
+{
+"impl": "A",
+"label": "density ratio 1/889",
+"outcome": "warned",
+"error": 0.00016511666200697445,
+"errors": [
+3.8369304732297133e-14,
+1.722079306693267e-14,
+2.0961009066717878e-14,
+2.2026823087059468e-14,
+1.7053024325465394e-14,
+1.4346195067455014e-14,
+1.075964630059126e-14,
+6.158036561973615e-15,
+1.7684617819001149e-15,
+9.322319964587748e-14,
+3.5749185058436313e-10,
+2.9480872007487095e-09,
+1.1967026283464506e-08,
+2.8517109081488055e-08,
+2.6056676706480706e-08,
+3.648846236279001e-07,
+0.00016511666200697445
+],
+"warned": true,
+"message": "The coefficients change by up to 2e-04 (relative) when the orders are computed again with the data dilated: ro",
+"seconds": 26.125882148742676,
+"peak_MB": 905.9765625
+},
+{
+"impl": "B",
+"label": "density ratio 1/889",
+"outcome": "warned",
+"error": 23.573065396429374,
+"errors": [
+1.1546318553700526e-14,
+6.750155462163385e-15,
+1.4210853604554495e-15,
+1.8474109685920844e-15,
+1.1368682883643598e-15,
+9.268391500292837e-16,
+4.06024388701557e-16,
+1.7944259444069593e-16,
+1.0105495896572085e-15,
+1.0335166257857815e-15,
+8.612638548214845e-16,
+1.0202664126346816e-15,
+6.24652905694703e-16,
+4.330926812816608e-16,
+9.30943545731962e-12,
+4.756525026413871e-06,
+23.573065396429374
+],
+"warned": true,
+"message": "The coefficients change by up to 4e-01 (relative) when the orders are repeated with the data dilated: round-of",
+"seconds": 1.4756972789764404,
+"peak_MB": 905.9765625
+},
+{
+"impl": "A",
+"label": "density ratio 889 (mirrored)",
+"outcome": "warned",
+"error": 1.7210358067641033e-06,
+"errors": [
+3.4638955661101584e-14,
+1.1595662953378733e-14,
+1.1842378003795411e-14,
+9.237054842960422e-15,
+3.3267233459200326e-15,
+4.330926812816608e-15,
+6.699402413575691e-15,
+6.631731682125431e-15,
+4.5474731534574384e-15,
+5.849704101947522e-14,
+8.100717987831745e-14,
+1.8898331689412272e-13,
+2.1647346446849937e-11,
+1.2808159524809672e-09,
+4.70639233350937e-08,
+5.045444473640811e-07,
+1.7210358067641033e-06
+],
+"warned": true,
+"message": "The coefficients change by up to 2e-06 (relative) when the orders are computed again with the data dilated: ro",
+"seconds": 25.86900305747986,
+"peak_MB": 905.9765625
+},
+{
+"impl": "B",
+"label": "density ratio 889 (mirrored)",
+"outcome": "warned",
+"error": 2.1843013713670993,
+"errors": [
+4.227728947354962e-14,
+1.3263463364250862e-14,
+9.592326183074285e-15,
+7.531752410413883e-15,
+4.7369512015181655e-15,
+2.300804869308823e-15,
+1.218073166104671e-15,
+4.736951201518166e-16,
+5.052747948286042e-16,
+6.201099754714689e-16,
+1.0335166257857815e-15,
+8.745140679725843e-16,
+1.1243752302504655e-15,
+8.661853625633216e-16,
+2.7504633456495073e-12,
+7.706430649695979e-07,
+2.1843013713670993
+],
+"warned": true,
+"message": "The coefficients change by up to 5e+00 (relative) when the orders are repeated with the data dilated: round-of",
+"seconds": 1.1620240211486816,
+"peak_MB": 905.9765625
+}
+],
+"weak_fan": [
+{
+"impl": "B",
+"label": "N = 8",
+"outcome": "warned",
+"error": 3.7459768159394846e-05,
+"errors": [
+3.7548255552349404e-16,
+3.0696007106173336e-14,
+6.220400275356899e-13,
+4.887709060259505e-12,
+5.694800880205574e-10,
+1.2659376166745743e-08,
+1.7856669344284414e-07,
+1.22538410374077e-05,
+3.7459768159394846e-05
+],
+"warned": true,
+"message": "The coefficients change by up to 1e-02 (relative) when the orders are repeated with the data dilated and with ",
+"seconds": 0.2759053707122803,
+"peak_MB": 557.0625
+},
+{
+"impl": "B",
+"label": "N = 24",
+"outcome": "warned",
+"error": 0.010809628220425745,
+"errors": [
+2.0228541647221427e-16,
+7.439623397161223e-14,
+6.439362071145536e-12,
+1.4126005978104816e-10,
+1.783711263794012e-08,
+6.951017674971813e-07,
+1.238351083361223e-05,
+0.003047680886516049,
+0.010809628220425745
+],
+"warned": true,
+"message": "The coefficients change by up to 1e-03 (relative) when the orders are repeated with the data dilated and with ",
+"seconds": 0.4037785530090332,
+"peak_MB": 557.0625
+},
+{
+"impl": "A",
+"label": "narrow = 0",
+"outcome": "warned",
+"error": 0.009774970382909394,
+"errors": [
+7.509651110469881e-16,
+1.3624188375695655e-13,
+8.06991433755933e-13,
+1.173538126420002e-09,
+1.3981683978651358e-08,
+7.781643023636169e-07,
+5.041839947717946e-05,
+0.002511081463798815,
+0.009774970382909394
+],
+"warned": true,
+"message": "The coefficients change by up to 1e-02 (relative) when the orders are computed again with the data dilated and",
+"seconds": 8.738791704177856,
+"peak_MB": 557.0625
+}
+]
+}
